@@ -1,0 +1,35 @@
+#!/bin/bash
+
+#SBATCH --account=<YOUR_ACCOUNT>
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=15
+#SBATCH --mem=64GB
+#SBATCH --time=2:00:00
+#SBATCH --mail-user=<YOUR_EMAIL>
+#SBATCH --mail-type=END,FAIL
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/<VERSION>
+
+SUBMIT_DIR="${SLURM_SUBMIT_DIR:-$(pwd)}"
+
+if [[ -n "${SYPHILIS_PROJECT_ROOT:-}" ]]; then
+    PROJECT_ROOT="$SYPHILIS_PROJECT_ROOT"
+elif [[ -f "$SUBMIT_DIR/pipeline/project_paths.m" ]]; then
+    PROJECT_ROOT="$SUBMIT_DIR"
+elif [[ -f "$SUBMIT_DIR/project_paths.m" ]]; then
+    PROJECT_ROOT="$SUBMIT_DIR/.."
+elif [[ -f "$SUBMIT_DIR/../project_paths.m" ]]; then
+    PROJECT_ROOT="$SUBMIT_DIR/../.."
+else
+    echo "Cannot locate the Syphilis2024 repository root." >&2
+    echo "Submit from the repository root or set SYPHILIS_PROJECT_ROOT." >&2
+    exit 2
+fi
+
+PROJECT_ROOT="$(cd "$PROJECT_ROOT" && pwd)"
+cd "$PROJECT_ROOT"
+
+matlab -batch "addpath(fullfile('$PROJECT_ROOT','pipeline')); setup_project; run(fullfile('$PROJECT_ROOT','pipeline','simulation','SY_ShellScript.m'));"

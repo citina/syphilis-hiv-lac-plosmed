@@ -1,0 +1,12 @@
+LICENSE — TO BE CHOSEN BEFORE PUBLIC RELEASE
+
+No license has been selected yet. Until one is added, default copyright applies
+(all rights reserved), which is not compatible with PLOS's open sharing policy.
+
+Before pushing publicly / minting the DOI, replace this file with a real license.
+Common choice for a code + data release:
+  - Code (pipeline/, analysis/):  MIT License
+  - Data (data_release/):         Creative Commons Attribution 4.0 (CC BY 4.0)
+
+See https://choosealicense.com. Confirm the choice with your co-authors and
+institution (USC / UCLA / LAC DPH) before release.

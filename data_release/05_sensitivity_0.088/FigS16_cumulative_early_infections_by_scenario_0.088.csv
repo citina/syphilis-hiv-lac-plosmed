@@ -1,0 +1,181 @@
+scenario,category,year,mean,lower_95ui,upper_95ui
+Status Quo,Status Quo,2027,2742.1,2669.3,2814.0
+Status Quo,Status Quo,2028,5648.2,5504.0,5794.6
+Status Quo,Status Quo,2029,8659.1,8435.3,8873.4
+Status Quo,Status Quo,2030,11704.9,11404.3,11999.8
+Status Quo,Status Quo,2031,14701.3,14327.0,15073.7
+Status Quo,Status Quo,2032,17573.7,17141.4,18015.7
+Status Quo,Status Quo,2033,20238.4,19736.6,20743.9
+Status Quo,Status Quo,2034,22668.8,22121.1,23233.5
+Status Quo,Status Quo,2035,24841.4,24230.1,25473.6
+1.1x Dx,Diagnosis expansion,2027,2539.5,2473.1,2600.9
+1.1x Dx,Diagnosis expansion,2028,4862.4,4738.2,4980.9
+1.1x Dx,Diagnosis expansion,2029,6952.8,6773.6,7129.9
+1.1x Dx,Diagnosis expansion,2030,8799.3,8579.2,9028.0
+1.1x Dx,Diagnosis expansion,2031,10406.2,10152.2,10672.0
+1.1x Dx,Diagnosis expansion,2032,11778.3,11495.7,12086.7
+1.1x Dx,Diagnosis expansion,2033,12900.7,12586.7,13243.5
+1.1x Dx,Diagnosis expansion,2034,13801.1,13461.4,14178.8
+1.1x Dx,Diagnosis expansion,2035,14517.3,14162.7,14927.9
+1.2x Dx,Diagnosis expansion,2027,2372.5,2312.9,2436.2
+1.2x Dx,Diagnosis expansion,2028,4237.7,4134.8,4343.2
+1.2x Dx,Diagnosis expansion,2029,5683.5,5544.7,5831.2
+1.2x Dx,Diagnosis expansion,2030,6795.3,6628.7,6973.5
+1.2x Dx,Diagnosis expansion,2031,7628.1,7440.5,7830.6
+1.2x Dx,Diagnosis expansion,2032,8235.9,8027.2,8454.5
+1.2x Dx,Diagnosis expansion,2033,8668.5,8443.9,8901.2
+1.2x Dx,Diagnosis expansion,2034,8973.4,8737.6,9217.8
+1.2x Dx,Diagnosis expansion,2035,9181.0,8939.5,9431.6
+1.3x Dx,Diagnosis expansion,2027,2207.7,2150.7,2266.1
+1.3x Dx,Diagnosis expansion,2028,3701.1,3607.9,3797.4
+1.3x Dx,Diagnosis expansion,2029,4709.3,4591.7,4829.8
+1.3x Dx,Diagnosis expansion,2030,5377.1,5243.9,5513.8
+1.3x Dx,Diagnosis expansion,2031,5817.4,5674.3,5973.6
+1.3x Dx,Diagnosis expansion,2032,6090.5,5936.3,6256.3
+1.3x Dx,Diagnosis expansion,2033,6259.4,6096.3,6430.4
+1.3x Dx,Diagnosis expansion,2034,6363.3,6198.0,6541.3
+1.3x Dx,Diagnosis expansion,2035,6425.2,6257.9,6606.7
+6x DP,DoxyPEP expansion,2027,2691.5,2623.2,2761.5
+6x DP,DoxyPEP expansion,2028,5404.2,5269.1,5543.6
+6x DP,DoxyPEP expansion,2029,8021.4,7819.5,8227.0
+6x DP,DoxyPEP expansion,2030,10466.3,10201.6,10735.4
+6x DP,DoxyPEP expansion,2031,12675.8,12355.5,13001.8
+6x DP,DoxyPEP expansion,2032,14615.3,14259.3,15001.0
+6x DP,DoxyPEP expansion,2033,16244.2,15851.9,16671.7
+6x DP,DoxyPEP expansion,2034,17592.2,17152.7,18052.9
+6x DP,DoxyPEP expansion,2035,18676.5,18198.5,19173.8
+12x DP,DoxyPEP expansion,2027,2630.3,2561.7,2700.3
+12x DP,DoxyPEP expansion,2028,5114.7,4978.1,5251.4
+12x DP,DoxyPEP expansion,2029,7315.3,7124.5,7516.2
+12x DP,DoxyPEP expansion,2030,9170.6,8926.2,9418.6
+12x DP,DoxyPEP expansion,2031,10662.8,10383.7,10952.0
+12x DP,DoxyPEP expansion,2032,11827.2,11526.5,12144.3
+12x DP,DoxyPEP expansion,2033,12701.3,12381.0,13049.1
+12x DP,DoxyPEP expansion,2034,13348.2,13014.8,13708.4
+12x DP,DoxyPEP expansion,2035,13821.9,13475.4,14191.2
+18x DP,DoxyPEP expansion,2027,2565.3,2500.7,2631.5
+18x DP,DoxyPEP expansion,2028,4807.8,4678.4,4926.3
+18x DP,DoxyPEP expansion,2029,6620.3,6434.2,6786.0
+18x DP,DoxyPEP expansion,2030,8008.1,7785.6,8207.3
+18x DP,DoxyPEP expansion,2031,9017.9,8766.4,9245.5
+18x DP,DoxyPEP expansion,2032,9734.9,9463.7,9989.5
+18x DP,DoxyPEP expansion,2033,10218.9,9938.1,10490.4
+18x DP,DoxyPEP expansion,2034,10538.5,10245.3,10819.4
+18x DP,DoxyPEP expansion,2035,10743.1,10442.2,11029.3
+1.1x Dx + 6x DP,Combined strategies,2027,2500.8,2437.9,2567.5
+1.1x Dx + 6x DP,Combined strategies,2028,4658.8,4539.3,4787.4
+1.1x Dx + 6x DP,Combined strategies,2029,6465.6,6298.7,6641.4
+1.1x Dx + 6x DP,Combined strategies,2030,7923.5,7708.1,8138.1
+1.1x Dx + 6x DP,Combined strategies,2031,9071.2,8818.8,9325.9
+1.1x Dx + 6x DP,Combined strategies,2032,9943.6,9661.1,10224.5
+1.1x Dx + 6x DP,Combined strategies,2033,10582.0,10282.2,10886.2
+1.1x Dx + 6x DP,Combined strategies,2034,11037.8,10722.7,11352.8
+1.1x Dx + 6x DP,Combined strategies,2035,11357.2,11030.2,11684.9
+1.1x Dx + 12x DP,Combined strategies,2027,2453.9,2390.3,2520.5
+1.1x Dx + 12x DP,Combined strategies,2028,4464.9,4349.8,4588.4
+1.1x Dx + 12x DP,Combined strategies,2029,6014.6,5861.6,6179.0
+1.1x Dx + 12x DP,Combined strategies,2030,7146.8,6966.9,7345.8
+1.1x Dx + 12x DP,Combined strategies,2031,7943.3,7742.6,8169.5
+1.1x Dx + 12x DP,Combined strategies,2032,8491.1,8271.0,8724.6
+1.1x Dx + 12x DP,Combined strategies,2033,8850.3,8615.5,9090.7
+1.1x Dx + 12x DP,Combined strategies,2034,9075.0,8831.0,9323.0
+1.1x Dx + 12x DP,Combined strategies,2035,9214.4,8966.0,9471.2
+1.1x Dx + 18x DP,Combined strategies,2027,2389.0,2333.2,2447.8
+1.1x Dx + 18x DP,Combined strategies,2028,4189.8,4088.4,4295.8
+1.1x Dx + 18x DP,Combined strategies,2029,5446.6,5319.6,5592.7
+1.1x Dx + 18x DP,Combined strategies,2030,6273.7,6120.4,6445.4
+1.1x Dx + 18x DP,Combined strategies,2031,6791.5,6619.3,6978.1
+1.1x Dx + 18x DP,Combined strategies,2032,7108.0,6925.9,7301.8
+1.1x Dx + 18x DP,Combined strategies,2033,7289.2,7105.0,7486.7
+1.1x Dx + 18x DP,Combined strategies,2034,7389.7,7203.4,7588.5
+1.1x Dx + 18x DP,Combined strategies,2035,7445.2,7257.4,7645.4
+1.2x Dx + 6x DP,Combined strategies,2027,2337.0,2280.5,2397.4
+1.2x Dx + 6x DP,Combined strategies,2028,4084.2,3977.1,4192.0
+1.2x Dx + 6x DP,Combined strategies,2029,5355.3,5213.1,5501.6
+1.2x Dx + 6x DP,Combined strategies,2030,6247.4,6074.1,6422.2
+1.2x Dx + 6x DP,Combined strategies,2031,6856.3,6667.0,7046.3
+1.2x Dx + 6x DP,Combined strategies,2032,7261.8,7061.2,7458.9
+1.2x Dx + 6x DP,Combined strategies,2033,7513.2,7307.1,7714.7
+1.2x Dx + 6x DP,Combined strategies,2034,7668.4,7455.6,7875.0
+1.2x Dx + 6x DP,Combined strategies,2035,7761.8,7544.8,7973.1
+1.2x Dx + 12x DP,Combined strategies,2027,2280.4,2220.3,2339.0
+1.2x Dx + 12x DP,Combined strategies,2028,3873.9,3766.5,3972.5
+1.2x Dx + 12x DP,Combined strategies,2029,4924.8,4789.7,5059.3
+1.2x Dx + 12x DP,Combined strategies,2030,5587.5,5430.6,5745.4
+1.2x Dx + 12x DP,Combined strategies,2031,5982.2,5817.3,6143.7
+1.2x Dx + 12x DP,Combined strategies,2032,6212.6,6039.2,6382.0
+1.2x Dx + 12x DP,Combined strategies,2033,6342.8,6166.0,6517.6
+1.2x Dx + 12x DP,Combined strategies,2034,6413.5,6234.8,6591.3
+1.2x Dx + 12x DP,Combined strategies,2035,6450.3,6271.3,6627.9
+1.2x Dx + 18x DP,Combined strategies,2027,2233.3,2175.2,2287.2
+1.2x Dx + 18x DP,Combined strategies,2028,3687.4,3596.6,3773.9
+1.2x Dx + 18x DP,Combined strategies,2029,4554.7,4439.3,4661.8
+1.2x Dx + 18x DP,Combined strategies,2030,5046.0,4917.0,5168.1
+1.2x Dx + 18x DP,Combined strategies,2031,5311.4,5176.6,5443.5
+1.2x Dx + 18x DP,Combined strategies,2032,5450.3,5311.2,5585.5
+1.2x Dx + 18x DP,Combined strategies,2033,5518.5,5376.4,5654.9
+1.2x Dx + 18x DP,Combined strategies,2034,5550.5,5407.6,5687.6
+1.2x Dx + 18x DP,Combined strategies,2035,5565.1,5421.6,5703.5
+1.3x Dx + 6x DP,Combined strategies,2027,2180.9,2127.1,2238.2
+1.3x Dx + 6x DP,Combined strategies,2028,3578.0,3484.8,3669.2
+1.3x Dx + 6x DP,Combined strategies,2029,4450.0,4338.6,4564.5
+1.3x Dx + 6x DP,Combined strategies,2030,4975.7,4851.0,5105.9
+1.3x Dx + 6x DP,Combined strategies,2031,5285.5,5151.5,5425.5
+1.3x Dx + 6x DP,Combined strategies,2032,5464.0,5321.7,5609.2
+1.3x Dx + 6x DP,Combined strategies,2033,5561.9,5413.0,5709.6
+1.3x Dx + 6x DP,Combined strategies,2034,5614.1,5462.8,5763.8
+1.3x Dx + 6x DP,Combined strategies,2035,5640.6,5487.9,5791.1
+1.3x Dx + 12x DP,Combined strategies,2027,2132.0,2078.9,2187.0
+1.3x Dx + 12x DP,Combined strategies,2028,3420.1,3334.8,3506.5
+1.3x Dx + 12x DP,Combined strategies,2029,4160.1,4055.4,4263.6
+1.3x Dx + 12x DP,Combined strategies,2030,4560.8,4446.8,4679.0
+1.3x Dx + 12x DP,Combined strategies,2031,4770.9,4650.5,4893.3
+1.3x Dx + 12x DP,Combined strategies,2032,4877.3,4753.5,5002.3
+1.3x Dx + 12x DP,Combined strategies,2033,4927.3,4801.0,5052.1
+1.3x Dx + 12x DP,Combined strategies,2034,4951.3,4823.9,5076.8
+1.3x Dx + 12x DP,Combined strategies,2035,4962.8,4835.6,5088.1
+1.3x Dx + 18x DP,Combined strategies,2027,2086.9,2036.1,2138.4
+1.3x Dx + 18x DP,Combined strategies,2028,3245.7,3166.8,3326.7
+1.3x Dx + 18x DP,Combined strategies,2029,3845.6,3751.8,3945.2
+1.3x Dx + 18x DP,Combined strategies,2030,4134.4,4028.5,4244.7
+1.3x Dx + 18x DP,Combined strategies,2031,4267.6,4156.2,4382.0
+1.3x Dx + 18x DP,Combined strategies,2032,4326.3,4211.4,4441.8
+1.3x Dx + 18x DP,Combined strategies,2033,4351.6,4235.6,4468.6
+1.3x Dx + 18x DP,Combined strategies,2034,4362.6,4246.2,4479.0
+1.3x Dx + 18x DP,Combined strategies,2035,4367.0,4250.4,4483.0
+"1.3x Dx, EIC",Targeted strategies,2027,2380.8,2320.0,2441.0
+"1.3x Dx, EIC",Targeted strategies,2028,4311.3,4204.1,4420.6
+"1.3x Dx, EIC",Targeted strategies,2029,5869.3,5726.7,6014.8
+"1.3x Dx, EIC",Targeted strategies,2030,7120.6,6942.5,7295.4
+"1.3x Dx, EIC",Targeted strategies,2031,8111.4,7905.2,8311.2
+"1.3x Dx, EIC",Targeted strategies,2032,8879.3,8644.3,9112.6
+"1.3x Dx, EIC",Targeted strategies,2033,9455.7,9196.5,9704.0
+"1.3x Dx, EIC",Targeted strategies,2034,9880.3,9608.1,10137.7
+"1.3x Dx, EIC",Targeted strategies,2035,10182.1,9900.3,10449.8
+"1.3x Dx, not-EIC",Targeted strategies,2027,2547.4,2480.0,2612.5
+"1.3x Dx, not-EIC",Targeted strategies,2028,4867.1,4741.8,4985.9
+"1.3x Dx, not-EIC",Targeted strategies,2029,6936.5,6745.7,7104.7
+"1.3x Dx, not-EIC",Targeted strategies,2030,8751.8,8517.1,8971.9
+"1.3x Dx, not-EIC",Targeted strategies,2031,10320.5,10042.3,10588.0
+"1.3x Dx, not-EIC",Targeted strategies,2032,11638.2,11320.9,11943.9
+"1.3x Dx, not-EIC",Targeted strategies,2033,12705.2,12354.6,13050.0
+"1.3x Dx, not-EIC",Targeted strategies,2034,13553.8,13180.0,13918.1
+"1.3x Dx, not-EIC",Targeted strategies,2035,14213.9,13815.4,14594.7
+"18x DP, EIC",Targeted strategies,2027,2633.0,2568.5,2700.6
+"18x DP, EIC",Targeted strategies,2028,5153.2,5021.0,5285.7
+"18x DP, EIC",Targeted strategies,2029,7439.9,7247.2,7634.5
+"18x DP, EIC",Targeted strategies,2030,9419.1,9166.4,9663.6
+"18x DP, EIC",Targeted strategies,2031,11081.4,10783.4,11359.9
+"18x DP, EIC",Targeted strategies,2032,12427.9,12094.5,12739.5
+"18x DP, EIC",Targeted strategies,2033,13489.2,13134.6,13829.6
+"18x DP, EIC",Targeted strategies,2034,14314.9,13940.0,14674.5
+"18x DP, EIC",Targeted strategies,2035,14946.3,14557.2,15318.6
+"18x DP, not-EIC",Targeted strategies,2027,2670.8,2598.5,2743.4
+"18x DP, not-EIC",Targeted strategies,2028,5305.8,5159.1,5444.3
+"18x DP, not-EIC",Targeted strategies,2029,7788.3,7571.7,7995.3
+"18x DP, not-EIC",Targeted strategies,2030,10040.0,9764.9,10304.7
+"18x DP, not-EIC",Targeted strategies,2031,12011.0,11681.7,12330.2
+"18x DP, not-EIC",Targeted strategies,2032,13694.9,13327.1,14059.5
+"18x DP, not-EIC",Targeted strategies,2033,15079.7,14681.4,15493.2
+"18x DP, not-EIC",Targeted strategies,2034,16192.6,15767.3,16634.9
+"18x DP, not-EIC",Targeted strategies,2035,17071.1,16612.7,17531.6

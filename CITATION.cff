@@ -1,0 +1,54 @@
+cff-version: 1.2.0
+message: "If you use this software or data, please cite the associated article."
+title: "Syphilis–HIV microsimulation for Los Angeles County: diagnosis and DoxyPEP interventions"
+type: software
+# NOTE: verify given/family name splits below before publishing.
+authors:
+  - given-names: Citina
+    family-names: Liang
+    affiliation: "University of Southern California"
+    orcid: ""
+  - given-names: Ayako
+    family-names: "Miyashita Ochoa"
+    affiliation: "University of California, Los Angeles"
+  - given-names: "Alexandra C."
+    family-names: Avendaño
+    affiliation: "University of California, Los Angeles"
+  - given-names: Juli
+    family-names: Carlos-Henderson
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Lydia
+    family-names: Lising
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Jane
+    family-names: "Rohde Bowers"
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Sonali
+    family-names: Kulkarni
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Kathleen
+    family-names: Poortinga
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Kwa
+    family-names: Sey
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: Julie
+    family-names: Tolentino
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: "Mario J."
+    family-names: Pérez
+    affiliation: "Los Angeles County Department of Public Health"
+  - given-names: "Ian W."
+    family-names: Holloway
+    affiliation: "University of California, Los Angeles"
+  - given-names: Sze-chuan
+    family-names: Suen
+    affiliation: "University of Southern California"
+preferred-citation:
+  type: article
+  title: "Evaluating Diagnosis and DoxyPEP Interventions for Syphilis-HIV Co-infection in Men Who Have Sex with Men in Los Angeles County"
+  journal: "PLOS Medicine"
+  year: 2026
+  # doi: ""            # add article DOI when available
+# repository archive DOI (fill in after minting on Zenodo):
+# doi: 10.5281/zenodo.XXXXXXX
