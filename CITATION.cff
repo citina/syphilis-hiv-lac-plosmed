@@ -2,6 +2,19 @@ cff-version: 1.2.0
 message: "If you use this software or data, please cite the associated article."
 title: "Syphilis–HIV microsimulation for Los Angeles County: diagnosis and DoxyPEP interventions"
 type: software
+version: v1.0.0
+date-released: 2026-07-30
+license: MIT
+repository-code: "https://github.com/citina/syphilis-hiv-lac-plosmed"
+url: "https://github.com/citina/syphilis-hiv-lac-plosmed"
+doi: 10.5281/zenodo.21737596
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.21737596
+    description: "Concept DOI (resolves to all versions)"
+  - type: doi
+    value: 10.5281/zenodo.21737597
+    description: "DOI for version v1.0.0"
 # NOTE: verify given/family name splits below before publishing.
 authors:
   - given-names: Citina
@@ -49,6 +62,4 @@ preferred-citation:
   title: "Evaluating Diagnosis and DoxyPEP Interventions for Syphilis-HIV Co-infection in Men Who Have Sex with Men in Los Angeles County"
   journal: "PLOS Medicine"
   year: 2026
-  # doi: ""            # add article DOI when available
-# repository archive DOI (fill in after minting on Zenodo):
-# doi: 10.5281/zenodo.XXXXXXX
+  # doi: ""            # add the article DOI here when available
