@@ -37,11 +37,14 @@ The files in `data_release/` are the outputs of step 2 and reproduce the manuscr
 Only **aggregate model outputs** are shared here. The model was calibrated to **individual-level
 HIV/STI surveillance data** from the Los Angeles County Department of Public Health, which are
 confidential and are **not** included in this repository. Qualified researchers may request those
-data from LAC DPH, Division of HIV and STD Programs, subject to a data use agreement and
-applicable approvals (see the manuscript Data Availability Statement).
+data from the LAC DPH Division of HIV and STD Programs; contact information is available on the
+Division's official Los Angeles County Department of Public Health HIV/STD surveillance website.
+Access is subject to a data use agreement and applicable approvals (see the manuscript Data
+Availability Statement).
 
 ## License
-See `LICENSE` — choose before publishing (suggested: MIT for code, CC BY 4.0 for the data in `data_release/`).
+- Code (`pipeline/`, `analysis/`): **MIT License** — see [`LICENSE`](LICENSE).
+- Data (`data_release/`): **Creative Commons Attribution 4.0 (CC BY 4.0)** — see [`data_release/LICENSE`](data_release/LICENSE).
 
 ## Citation
 Please cite the manuscript above. Repository metadata is in `CITATION.cff`; the archived

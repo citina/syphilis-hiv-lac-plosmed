@@ -1,0 +1,20 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+The data files in this directory (data_release/) are licensed under the
+Creative Commons Attribution 4.0 International License (CC BY 4.0).
+(The source code elsewhere in this repository is licensed separately under the
+MIT License; see ../LICENSE.)
+
+You are free to share and adapt this material for any purpose, provided you
+give appropriate credit by citing the associated article:
+
+  Liang C, Miyashita Ochoa A, Avendaño AC, Carlos-Henderson J, Lising L,
+  Rohde Bowers J, Kulkarni S, Poortinga K, Sey K, Tolentino J, Pérez MJ,
+  Holloway IW, Suen S. Evaluating Diagnosis and DoxyPEP Interventions for
+  Syphilis-HIV Co-infection in Men Who Have Sex with Men in Los Angeles
+  County. PLOS Medicine, 2026.
+
+Human-readable summary: https://creativecommons.org/licenses/by/4.0/
+Full legal code:        https://creativecommons.org/licenses/by/4.0/legalcode
+
+SPDX-License-Identifier: CC-BY-4.0
