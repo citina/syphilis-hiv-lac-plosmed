@@ -95,12 +95,12 @@ described in `analysis/main_paper/INDEX.md`.
 ## Observed data in these files
 
 The `observed` values in `main_calibration_fit_rev2026c.csv`, `main_calibration_stages_rev2026c.csv` and
-`main_timeline_diagnoses_rev2026.csv`, and the `rr_*` files, are aggregate counts and proportions: syphilis
-diagnoses among MSM from Los Angeles County Department of Public Health (LAC DPH) surveillance (yearly or monthly,
-overall and by stage, race/ethnicity, age group, HIV status and housing status; no count below 16), PrEP users from
-AIDSVu, and HIV targets from published LAC HIV surveillance reports. The yearly and race-specific treatment counts
-behind response-letter Fig R1 (`rr_treatment_uptake_by_year.csv`, `rr_treatment_uptake_by_race.csv`) are not included
-because some counts among MSM experiencing homelessness are below 11. The individual-level surveillance records are
+`main_timeline_diagnoses_rev2026.csv`, and the `rr_*` files, are aggregate counts and proportions: syphilis diagnoses
+among MSM from Los Angeles County Department of Public Health (LAC DPH) surveillance (yearly or monthly, overall and
+by stage, race/ethnicity, age group, HIV status and housing status; no count below 16), PrEP users from AIDSVu, and
+HIV targets from published LAC HIV surveillance reports. The yearly and race-specific treatment counts behind
+response-letter Fig R1 (`rr_treatment_uptake_by_year.csv`, `rr_treatment_uptake_by_race.csv`) are not included
+because some counts among MSM experiencing homelessness are below 11. The LAC DPH surveillance extracts are
 confidential and are not included; see "Data availability" in the repository [`README.md`](../README.md).
 
 ## Regenerating

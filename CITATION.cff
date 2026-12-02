@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "If you use this software or data, please cite the associated article."
 title: "Syphilis-HIV microsimulation for Los Angeles County: screening and DoxyPEP interventions"
-abstract: "Individual-level syphilis-HIV microsimulation of men who have sex with men in Los Angeles County, with its staged calibration, post-processing code, figure notebooks and the aggregate model outputs underlying the revised manuscript (300 paired iterations, 2,000 bootstrap resamples, base transmission intensity 0.097, health care sector perspective, 2024 US dollars, 2027-2035)."
+abstract: "Syphilis-HIV microsimulation of men who have sex with men in Los Angeles County, with its staged calibration, post-processing code, figure notebooks and the aggregate model outputs underlying the revised manuscript (300 paired iterations, 2,000 bootstrap resamples, base transmission intensity 0.097, health care sector perspective, 2024 US dollars, 2027-2035)."
 type: software
-version: v2.0.0
-date-released: 2026-12-01
+version: v2.0.1
+date-released: 2026-12-02
 license: MIT
 repository-code: "https://github.com/citina/syphilis-hiv-lac-plosmed"
 url: "https://github.com/citina/syphilis-hiv-lac-plosmed"
@@ -16,6 +16,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.21737597
     description: "DOI for version v1.0.0 (first submission)"
+  - type: doi
+    value: 10.5281/zenodo.24734516
+    description: "DOI for version v2.0.0 (revision)"
 authors:
   - given-names: Citina
     family-names: Liang

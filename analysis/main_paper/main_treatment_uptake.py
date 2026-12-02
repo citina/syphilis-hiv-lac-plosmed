@@ -3,10 +3,10 @@
 main_treatment_uptake.py - adequate syphilis treatment after diagnosis, LAC MSM 2013-2022
 (response to reviewers: Editor comment 1, "diagnosis equated with treatment uptake").
 
-Reads the record-level sheet ASOF060124 of the LAC DPH surveillance extract
-input_data/raw/PLWHSyHIV_2013to2022_surv_nolbp_08-13-24 copy.xlsx (identical to the same
-sheet in the file without " copy"): one row per diagnosis month x stage x race/ethnicity x age
-group x homelessness x methamphetamine use x treatment flags, with a COUNT of MSM diagnoses.
+Reads the count sheet ASOF060124 of the LAC DPH surveillance extract
+input_data/raw/PLWHSyHIV_2013to2022_surv_nolbp_08-13-24 copy.xlsx (identical to the same sheet
+in the file without " copy"): one row per diagnosis month x stage x race/ethnicity x age group
+x homelessness x methamphetamine use x treatment flags, with a COUNT of MSM diagnoses.
 
 Stage: early = primary, secondary and early latent; late = late latent (the model's two
 stages). Treatment: ADQTX_P11 = adequate treatment (the flag behind the model's

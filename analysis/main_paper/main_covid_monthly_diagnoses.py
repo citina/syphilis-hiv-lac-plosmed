@@ -3,8 +3,8 @@
 main_covid_monthly_diagnoses.py - monthly early and late latent syphilis diagnoses among MSM in LAC,
 2013-2023 (response to reviewers: Reviewer 1, "did you calibrate removing the COVID years?").
 
-Reads the record-level LAC DPH surveillance sheets (one row per diagnosis month x stage x race/ethnicity x
-age group x homelessness x methamphetamine use x treatment flags, with a COUNT of MSM diagnoses):
+Reads the LAC DPH surveillance count sheets (one row per diagnosis month x stage x race/ethnicity x age
+group x homelessness x methamphetamine use x treatment flags, with a COUNT of MSM diagnoses):
   2013-2022  input_data/raw/PLWHSyHIV_2013to2022_surv_nolbp_08-13-24 copy.xlsx, sheet ASOF060124
              (the extract main_treatment_uptake.py reads)
   2023       input_data/raw/Sy_2023_nolbp_IHolloway.xlsx, sheet ASOF041925

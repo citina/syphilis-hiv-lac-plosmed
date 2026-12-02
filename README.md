@@ -14,7 +14,7 @@ submission and remains available under the same Zenodo concept DOI.
 | Path | Contents |
 |---|---|
 | `pipeline/` | MATLAB microsimulation (MATLAB R2024a). Entry points: `setup_project.m`, `project_paths.m`, `simulation/SY_ShellScript.m`. Model code in `src/`; staged Latin hypercube calibration in `calibration/` (see `calibration/README.md`); scenario run list `simulation/rev2026_runs.csv`; SLURM job templates `*.sbatch.example` and `simulation/submit_rev2026_batch.sh` (set `<PROJECT_ROOT>` and `<account>`). |
-| `input_data/` | Model inputs that are not derived from individual-level surveillance records: `model/` (parameter and cost workbooks, mixing matrices, partner numbers, tally definitions `tally_info.csv`), `transitions/` (transition probabilities, outreach screening programs and targeted DoxyPEP start counts), and `calibration_targets/calibration_param/` (calibrated parameters and their ranges, calibration stages, target definitions). See "Data availability" for what is withheld. |
+| `input_data/` | Model inputs that are not derived from LAC DPH surveillance data: `model/` (parameter and cost workbooks, mixing matrices, partner numbers, tally definitions `tally_info.csv`), `transitions/` (transition probabilities, outreach screening programs and targeted DoxyPEP start counts), and `calibration_targets/calibration_param/` (calibrated parameters and their ranges, calibration stages, target definitions). See "Data availability" for what is withheld. |
 | `analysis/` | Python post-processing. `main_paper/` turns the simulation output into the CSVs in `paper_main/data/` (see `main_paper/INDEX.md`); shared modules `path_config.py`, `py_bootstrap.py` (paired bootstrap), `py_cost.py` (unit costs and cost rule), `plot_config.py`; calibration scoring and plots in `calibration/`. |
 | `paper_main/` | Jupyter notebooks that draw every figure and table: `manuscript_figures.ipynb` (Figs 2-4), `appendix_figures.ipynb` (S1 Appendix figures and tables), `revision_notes/review_figures_2026-11-21/review_figures.ipynb` (appendix Figs S23, S24, S26-S30), `reviewers_response.ipynb` (response-letter figures). `data/` holds the model-output CSVs they read. |
 | `data_release/` | The values printed in each figure and table, one CSV per item, with a full figure/table to file map in [`data_release/README.md`](data_release/README.md). |
@@ -72,14 +72,16 @@ be redrawn without rerunning the simulation.
 
 ## Data availability
 
-Only aggregate model outputs and aggregate calibration targets are shared. The model was calibrated to
-individual-level HIV/STI surveillance data from the Los Angeles County Department of Public Health (LAC DPH), which
-are confidential and are **not** included. Withheld from this repository:
+Only aggregate model outputs and aggregate calibration targets are shared. The model was calibrated to aggregate,
+de-identified HIV/STI surveillance data from the Los Angeles County Department of Public Health (LAC DPH), which
+cannot be shared publicly because of confidentiality and legal restrictions and are **not** included. Withheld from
+this repository:
 
-- `input_data/raw/`: the record-level LAC DPH surveillance extracts;
+- `input_data/raw/`: the LAC DPH surveillance extracts (counts of diagnoses by month, stage and population
+  characteristics);
 - `input_data/calibration_targets/` (except `calibration_param/`): the calibration target workbooks and CSVs built
   from those extracts (their aggregate values appear as `observed` in `paper_main/data/main_calibration_fit_rev2026c.csv`);
-- `input_data/initial_population/`: the individual-level starting population (December 2012) that every run reads;
+- `input_data/initial_population/`: the simulated starting population (December 2012) that every run reads;
 - two response-letter files with yearly and race-specific treatment counts (`rr_treatment_uptake_by_year.csv`,
   `rr_treatment_uptake_by_race.csv`), because some counts among MSM experiencing homelessness are below 11.
 

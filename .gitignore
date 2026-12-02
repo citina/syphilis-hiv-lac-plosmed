@@ -2,7 +2,7 @@
 /results/
 /logs/
 
-# Withheld inputs (individual-level LAC DPH surveillance and data built from it; see README "Data availability")
+# Withheld inputs (LAC DPH surveillance extracts and data built from them; see README "Data availability")
 /input_data/raw/
 /input_data/derived/
 /input_data/working/
