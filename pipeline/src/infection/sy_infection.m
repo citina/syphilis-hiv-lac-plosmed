@@ -51,6 +51,11 @@ function [updated_state_matrix, sy_infct_Tally, sus_size, avg_p_infect] = sy_inf
     age_min = reference_group_def(1);
     age_max = reference_group_def(2);
 
+    % Normalization of the risk ratios (sy_rr_normalizer.m; 1 = none)
+    if isfield(sy_risk_ratios, 'norm')
+        sy_foi = sy_foi * sy_risk_ratios.norm;
+    end
+
     % Age multiplier (α)
     if age_min >= AGE_GROUP_15_24(1) && age_max <= AGE_GROUP_15_24(2)
         ForceOfInfection = sy_foi * sy_risk_ratios.age1524;

@@ -11,8 +11,8 @@ function paths = project_paths()
     paths.initialPopulationWorkflow = paths.initialPopulationCreation;
     paths.analysis = fullfile(paths.root, 'analysis');
 
-    paths.data = fullfile(paths.root, 'data');
-    paths.inputs = fullfile(paths.data, 'inputs');
+    paths.data = fullfile(paths.root, 'input_data');
+    paths.inputs = paths.data;
     paths.modelInputs = fullfile(paths.inputs, 'model');
     paths.transitionInputs = fullfile(paths.inputs, 'transitions');
     paths.calibrationTargets = fullfile(paths.inputs, 'calibration_targets');

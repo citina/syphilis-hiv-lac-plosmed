@@ -1,0 +1,204 @@
+#!/bin/bash
+# Template: the Discovery job script jobs/calib_chain_rev2026c.sbatch of the 2026-11-07 recalibration (rev2026c), with the account
+# replaced by <account>; copy it to jobs/ on the cluster and set the account, partition and paths.
+# Rev2026c calibration (2026-11-07): the steps of calibration_steps.csv in order, each as a SLURM array
+# (jobs/calibration_step.sbatch) and its scoring job (jobs/calibration_score.sbatch); a step is submitted once the
+# previous one has fit_scores.csv. Before the first syphilis stage (stage 3): the normalization-weights run with the
+# stage 1-2 best values (jobs/calib_weights_rev2026c.sbatch) and sy_rr_weights.py --write. After the last joint round:
+# its best set with 50 iterations (jobs/calibration_check.sbatch -> <last joint round>_check50).
+# As rev2026b's chain (jobs/calib_chain_rev2026b.sbatch), plus:
+# - a scored step with failed or missing runs (e.g. a toolbox license refused, rev2026b joint_r2 set 97) is
+#   resubmitted, up to 3 attempts in all (finished runs are kept; the earlier scores are kept as
+#   fit_scores_attempt<k>.csv); still incomplete after 3: the chain stops.
+# - after a first round sampled over the ranges of calibration_parameters.csv (no ranges_from, no center_from) is
+#   scored, if the best value of a parameter is within 5% of an edge of its range (as calibration_step_summary.py flags
+#   it), the chain writes $OUT/.pause and waits before the next step. To redo the round with that range widened (the
+#   range-edge rule of rev2026b): scancel the chain, move the step folder aside, widen the range in
+#   calibration_parameters.csv, resubmit the chain (it resumes at that step). To go on instead: remove .pause.
+# Resumes: a scored, complete step is skipped. While $OUT/.pause exists the chain waits before its next submission.
+# Job ids and times: $OUT/chain_jobs.log. Submit from <PROJECT_ROOT>:
+#   sbatch jobs/calib_chain_rev2026c.sbatch
+#SBATCH --account=<account>
+#SBATCH --partition=main
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=4G
+#SBATCH --time=24:00:00
+#SBATCH --job-name=syp_cal_chain
+#SBATCH --output=logs/%x-%j.out
+
+set -u
+NAME=rev2026c
+PREFIX=Rev2026c
+ROOT="<PROJECT_ROOT>"
+OUT=$ROOT/results/calibration/$NAME/chain
+PY=$HOME/venvs/syphilis_calib/bin/python
+PARAM_DIR=$ROOT/input_data/calibration_targets/calibration_param
+STEPS_CSV=$PARAM_DIR/calibration_steps.csv
+LOG=$OUT/chain_jobs.log
+cd "$ROOT" || exit 2
+mkdir -p "$OUT" logs
+
+# sbatch without this job's own SLURM_* variables, so the jobs it submits get only their own allocation
+sb() { env $(env | awk -F= '/^SLURM_/ {printf "-u %s ", $1}') sbatch "$@"; }
+note() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+job_done() {   # true once every task of the job has left the queue
+    local states
+    states=$(sacct -j "$1" -n -X -P --format=State 2>/dev/null)
+    [[ -n "$states" ]] || return 1
+    ! grep -qE 'PENDING|RUNNING|REQUEUED|CONFIGURING|COMPLETING|SUSPENDED|RESIZING' <<< "$states"
+}
+wait_job() { while ! job_done "$1"; do sleep 60; done; }
+hold() {
+    if [[ -f "$OUT/.pause" ]]; then note "paused ($OUT/.pause exists)"; fi
+    while [[ -f "$OUT/.pause" ]]; do sleep 60; done
+}
+step_field() {   # step, field number of calibration_steps.csv (1 name, 2 stage, 3 sets, 4 ranges_from, 5 center_from, 6 iterations)
+    awk -F, -v s="$1" -v f="$2" '$1 == s {print $f}' "$STEPS_CSV"
+}
+step_tasks() {   # 3 sets a task at 3 iterations (9 runs on 10 workers), 1 set a task at 10 iterations
+    awk -F, -v s="$1" '$1 == s {per = int(10 / $6); if (per < 1) per = 1; print int(($3 + per) / per)}' "$STEPS_CSV"
+}
+
+complete() {   # step folder, number of sets (set ids 0..n-1), iterations: every set scored with every iteration
+    "$PY" - "$1" "$2" "$3" <<'EOF'
+import sys
+import pandas as pd
+step_dir, n_sets, n_iter = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+s = pd.read_csv(f"{step_dir}/fit_scores.csv")
+missing = sorted(set(range(n_sets)) - set(s.set_id))
+short = sorted(s.loc[(s.n_iterations < n_iter) | (s.n_failed > 0), "set_id"])
+if missing or short:
+    print(f"{len(missing)} sets with no run {missing[:10]}, {len(short)} sets with failed or missing runs {short[:10]}")
+    sys.exit(1)
+EOF
+}
+
+edge_check() {   # step folder: best value within 5% of a sampled range's edge (log scale for log parameters)
+    "$PY" - "$1" "$PARAM_DIR/calibration_parameters.csv" <<'EOF'
+import math, re, sys
+import pandas as pd
+step_dir, param_file = sys.argv[1], sys.argv[2]
+text = open(f"{step_dir}/calibration_config.txt").read()
+ranges = {m.group(1): (float(m.group(2)), float(m.group(3)))
+          for m in re.finditer(r"^\s+(\w+)\s+in \[([-\d.eE+]+), ([-\d.eE+]+)\]", text, re.M)}
+scale = dict(pd.read_csv(param_file)[["name", "scale"]].values)
+best = pd.read_csv(f"{step_dir}/fit_scores.csv").sort_values("rank").iloc[0]
+flags = []
+for name, (lo, hi) in ranges.items():
+    v = best[name]
+    if scale.get(name) == "log":
+        pos = (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
+    else:
+        pos = (v - lo) / (hi - lo)
+    if pos < 0.05 or pos > 0.95:
+        flags.append(f"{name} {v:.4g} at {100 * pos:.0f}% of [{lo:.4g}, {hi:.4g}]")
+if flags:
+    print(f"best set {int(best.set_id)}: " + "; ".join(flags))
+    sys.exit(1)
+EOF
+}
+
+score_after() {   # array job id, step, extra exports for the scoring job
+    sb --parsable --dependency=afterany:"$1" --export=ALL,CALIB_OUT_DIR="$OUT",CALIB_STEP="$2",PYTHON_BIN="$PY"${3:+,$3} \
+        jobs/calibration_score.sbatch
+}
+
+keep_scores() {   # step folder: keep an incomplete step's scores (fit_scores_attempt<k>.csv) before it is resubmitted
+    local k=1
+    while [[ -e "$1/fit_scores_attempt$k.csv" ]]; do k=$((k + 1)); done
+    mv "$1/fit_scores.csv" "$1/fit_scores_attempt$k.csv"
+    if [[ -f "$1/fit_by_target.csv" ]]; then mv "$1/fit_by_target.csv" "$1/fit_by_target_attempt$k.csv"; fi
+}
+
+NEW_SCORES=0   # set by run_step: 1 when this call scored the step (0: already scored before)
+run_step() {
+    local step=$1 tasks jid sid attempt msg n_sets n_iter
+    NEW_SCORES=0
+    n_sets=$(( $(step_field "$step" 3) + 1 ))
+    n_iter=$(step_field "$step" 6)
+    if [[ -f "$OUT/$step/fit_scores.csv" ]] && complete "$OUT/$step" "$n_sets" "$n_iter" > /dev/null; then
+        note "$step: already scored"; return 0
+    fi
+    tasks=$(step_tasks "$step")
+    [[ -n "$tasks" ]] || { note "$step: not in calibration_steps.csv"; return 1; }
+    for attempt in 1 2 3; do
+        hold
+        if [[ -f "$OUT/$step/fit_scores.csv" ]]; then keep_scores "$OUT/$step"; fi
+        jid=$(sb --parsable --array=1-"$tasks" --export=ALL,CALIB_OUT_DIR="$OUT",CALIB_STEP="$step",CALIB_NTASKS="$tasks" \
+              jobs/calibration_step.sbatch) || { note "$step: sbatch failed"; return 1; }
+        sid=$(score_after "$jid" "$step") || { note "$step: scoring sbatch failed"; return 1; }
+        note "$step: attempt $attempt, array $jid ($tasks tasks), scoring $sid"
+        wait_job "$sid"
+        if [[ ! -f "$OUT/$step/fit_scores.csv" ]]; then note "$step: no fit_scores.csv after attempt $attempt"; continue; fi
+        if msg=$(complete "$OUT/$step" "$n_sets" "$n_iter"); then note "$step: scored"; NEW_SCORES=1; return 0; fi
+        note "$step: incomplete after attempt $attempt: $msg"
+    done
+    return 1
+}
+
+weights_step() {
+    local done_file=$OUT/weights_done.txt calib jid run
+    if [[ -f "$done_file" ]]; then return 0; fi
+    hold
+    # PrEP and HIV values of the best set over stage 2's rounds (stage 2 holds PrEP at stage 1's best)
+    calib=$("$PY" - "$OUT" <<'EOF'
+import sys
+import pandas as pd
+out = sys.argv[1]
+rows = [pd.read_csv(f"{out}/{s}/fit_scores.csv").sort_values("score").iloc[0] for s in ("stage2_r1", "stage2_r2")]
+best = min(rows, key=lambda r: r["score"])
+print(",".join(f"{n}={best[n]:.6g}" for n in ("prep_init_mult", "hiv_infect_mult", "hiv_screen_rel")))
+EOF
+) || { note "weights: could not read the stage 2 best set"; return 1; }
+    jid=$(SYPHILIS_CALIB="$calib" sb --parsable --export=ALL jobs/calib_weights_$NAME.sbatch) \
+        || { note "weights: sbatch failed"; return 1; }
+    note "weights: run $jid with $calib"
+    wait_job "$jid"
+    run=$ROOT/results/calibration/$NAME/weights_run/results/runs/${PREFIX}wts_S0_hi
+    if [[ ! -f "$run/AvgTally_${PREFIX}wts_S0_hi.csv" ]]; then note "weights: no AvgTally in $run"; return 1; fi
+    cp input_data/model/sy_rr_infection_weights.csv "$OUT/sy_rr_infection_weights_before.csv"
+    "$PY" analysis/calibration/sy_rr_weights.py "$run" --write >> "$LOG" 2>&1 || { note "weights: sy_rr_weights.py failed"; return 1; }
+    cp input_data/model/sy_rr_infection_weights.csv "$OUT/sy_rr_infection_weights_$NAME.csv"
+    echo "$calib" > "$done_file"
+    note "weights: written ($calib)"
+}
+
+check_step() {   # the last joint round's best set with 50 iterations (<round>_check50)
+    local from step jid sid attempt msg
+    from=$(awk -F, 'NR > 1 && $2 == 0 {s = $1} END {print s}' "$STEPS_CSV")
+    step=${from}_check50
+    if [[ -f "$OUT/$step/fit_scores.csv" ]] && complete "$OUT/$step" 1 50 > /dev/null; then
+        note "$step: already scored"; return 0
+    fi
+    for attempt in 1 2 3; do
+        hold
+        if [[ -f "$OUT/$step/fit_scores.csv" ]]; then keep_scores "$OUT/$step"; fi
+        jid=$(sb --parsable --array=1-5 --export=ALL,CALIB_OUT_DIR="$OUT",CALIB_FROM="$from",CALIB_ITERS=50,CALIB_NTASKS=5 \
+              jobs/calibration_check.sbatch) || { note "$step: sbatch failed"; return 1; }
+        sid=$(score_after "$jid" "$step" "CALIB_STAGE=0") || { note "$step: scoring sbatch failed"; return 1; }
+        note "$step: attempt $attempt, array $jid (5 tasks), scoring $sid"
+        wait_job "$sid"
+        if [[ ! -f "$OUT/$step/fit_scores.csv" ]]; then note "$step: no fit_scores.csv after attempt $attempt"; continue; fi
+        if msg=$(complete "$OUT/$step" 1 50); then note "$step: scored"; return 0; fi
+        note "$step: incomplete after attempt $attempt: $msg"
+    done
+    return 1
+}
+
+note "chain start: job ${SLURM_JOB_ID:-local} on $(hostname); $NAME"
+while IFS=, read -r -u 3 step stage _; do
+    if (( stage >= 3 || stage == 0 )); then
+        weights_step || { note "stopped at the weights run"; exit 1; }
+    fi
+    run_step "$step" || { note "stopped at $step"; exit 1; }
+    if (( NEW_SCORES == 1 && stage > 0 )) && [[ -z "$(step_field "$step" 4)" && -z "$(step_field "$step" 5)" ]]; then
+        if ! msg=$(edge_check "$OUT/$step"); then
+            touch "$OUT/.pause"
+            note "$step: EDGE $msg; paused before the next step (see the header: redo $step widened, or remove .pause)"
+        fi
+    fi
+done 3< <(tail -n +2 "$STEPS_CSV")
+check_step || { note "stopped at the 50-iteration check"; exit 1; }
+note "chain done"

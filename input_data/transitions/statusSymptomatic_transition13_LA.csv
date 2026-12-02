@@ -1,0 +1,3 @@
+hiv_status,hiv_trt,alive,state,prob
+1,1,1,2,0.04
+1,0,1,2,0.34

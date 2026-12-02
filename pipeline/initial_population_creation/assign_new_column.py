@@ -39,8 +39,8 @@ import random
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MODEL_INPUTS = PROJECT_ROOT / "data" / "inputs" / "model"
-INITIAL_POPULATIONS = PROJECT_ROOT / "data" / "inputs" / "initial_population"
+MODEL_INPUTS = PROJECT_ROOT / "input_data" / "model"
+INITIAL_POPULATIONS = PROJECT_ROOT / "input_data" / "initial_population"
 
 def load_data():
     """Load the base initial population dataset."""

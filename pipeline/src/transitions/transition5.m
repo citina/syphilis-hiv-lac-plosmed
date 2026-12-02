@@ -1,4 +1,5 @@
-% NEED TO DOCUMENT THE CHANGES I MADE!!!!!
+% Apply a transition CSV to the given rows of the state matrix (one row per starting state;
+% probability scaled by calibrationConstant). Used by the yearly HIV step, once per demographic group.
 
 function [updated_state_matrix, transitionTally] = transition5(transition,transition_path, state_matrix, StateMatCols, state_mat_demog_group_idx, calibrationConstant)
     
@@ -6,7 +7,7 @@ function [updated_state_matrix, transitionTally] = transition5(transition,transi
     state_matrix_copy = state_matrix;
 
     % Read in transition matrix
-    [state_trans_mat, StateTransCols] = read_table(transition_path);
+    [state_trans_mat, StateTransCols] = read_table_cached(transition_path);
 
     
     % Find the people who are in the starting state within the

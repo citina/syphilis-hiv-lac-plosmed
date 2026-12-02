@@ -1,0 +1,67 @@
+#!/bin/bash
+# One calibration step (run_calibration_step.m) split across a SLURM array: task i of N runs sets i, i + N, ...
+# The array must be 1-N. Submit from the repository root, then score once every task has finished:
+#   jid=$(sbatch --parsable --array=1-8 --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_STEP=stage1_r1 \
+#         pipeline/calibration/calibration_step.sbatch)
+#   sbatch --dependency=afterany:$jid --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_STEP=stage1_r1 \
+#         pipeline/calibration/calibration_score.sbatch
+# CALIB_OUT_DIR (required): the calibration's chain folder, results/calibration/<name>/chain (Rev2026:
+#   results/calibration/rev2026/chain); never results/runs/.
+# The steps a step depends on (previous stage, earlier round) must have been scored first. Resubmitting the same
+# array resumes: finished runs are skipped. Each task: 12 CPUs -> 10 MATLAB workers, about 2.4 GB each; small tasks
+# start sooner on a busy partition than one large job. On Discovery, MATLAB pools failed to start on two Xeon nodes
+# (2026-10-31), so the step jobs there ask for EPYC nodes (--constraint="epyc-7513|epyc-7542"), which are also faster.
+
+#SBATCH --account=<account>
+#SBATCH --partition=<partition>
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=12
+#SBATCH --mem=36G
+#SBATCH --time=8:00:00
+#SBATCH --job-name=syp_cal_step
+#SBATCH --output=logs/%x-%A_%a.out
+
+if [[ -z "${CALIB_OUT_DIR:-}" || -z "${CALIB_STEP:-}" ]]; then
+    echo "Set CALIB_OUT_DIR and CALIB_STEP (sbatch --export=ALL,CALIB_OUT_DIR=...,CALIB_STEP=...)." >&2
+    exit 2
+fi
+TASK=${SLURM_ARRAY_TASK_ID:-1}
+# CALIB_NTASKS: the step's number of slices when resubmitting only some tasks (e.g. --array=3 with CALIB_NTASKS=7)
+NTASKS=${CALIB_NTASKS:-${SLURM_ARRAY_TASK_COUNT:-1}}
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+ROOT="$(cd "${SLURM_SUBMIT_DIR:-$(pwd)}" && pwd)"
+if [[ ! -f "$ROOT/pipeline/calibration/run_calibration_step.m" ]]; then
+    echo "Submit from the repository root (no pipeline/calibration/run_calibration_step.m in $ROOT)." >&2
+    exit 2
+fi
+cd "$ROOT"
+echo "Job ${SLURM_ARRAY_JOB_ID:-$SLURM_JOB_ID} task $TASK of $NTASKS on $(hostname); step $CALIB_STEP; out $CALIB_OUT_DIR; $(date)"
+
+# PYTHON_BIN is used only when the array has one task (the step is then scored at its end).
+# MATLAB writes MARKER once the step's runs are done; a MATLAB that has not exited 2 minutes later (a pool shutdown
+# hung once) is stopped, so the array finishes and the scoring job can start.
+MARKER="$CALIB_OUT_DIR/$CALIB_STEP/.task${TASK}_of_${NTASKS}_done_${SLURM_JOB_ID:-local}"
+matlab -batch "addpath(fullfile('$ROOT','pipeline')); setup_project; run_calibration_step('$CALIB_OUT_DIR', '$CALIB_STEP', $TASK, $NTASKS, '${PYTHON_BIN:-python3}'); fclose(fopen('$MARKER', 'w'));" &
+MATLAB_PID=$!
+while kill -0 "$MATLAB_PID" 2>/dev/null; do
+    if [[ -f "$MARKER" ]]; then
+        for _ in $(seq 1 12); do kill -0 "$MATLAB_PID" 2>/dev/null || break; sleep 10; done
+        if kill -0 "$MATLAB_PID" 2>/dev/null; then
+            echo "MATLAB still running 2 minutes after the step finished; stopping it at $(date)"
+            pkill -TERM -P "$MATLAB_PID" 2>/dev/null; kill -TERM "$MATLAB_PID" 2>/dev/null; sleep 15
+            pkill -KILL -P "$MATLAB_PID" 2>/dev/null; kill -KILL "$MATLAB_PID" 2>/dev/null
+        fi
+        break
+    fi
+    sleep 20
+done
+wait "$MATLAB_PID"
+status=$?
+if [[ -f "$MARKER" ]]; then status=0; fi
+echo "MATLAB exit status: $status at $(date)"
+exit $status

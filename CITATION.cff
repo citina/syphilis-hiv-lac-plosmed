@@ -1,9 +1,10 @@
 cff-version: 1.2.0
 message: "If you use this software or data, please cite the associated article."
-title: "Syphilis–HIV microsimulation for Los Angeles County: diagnosis and DoxyPEP interventions"
+title: "Syphilis-HIV microsimulation for Los Angeles County: screening and DoxyPEP interventions"
+abstract: "Individual-level syphilis-HIV microsimulation of men who have sex with men in Los Angeles County, with its staged calibration, post-processing code, figure notebooks and the aggregate model outputs underlying the revised manuscript (300 paired iterations, 2,000 bootstrap resamples, base transmission intensity 0.097, health care sector perspective, 2024 US dollars, 2027-2035)."
 type: software
-version: v1.0.0
-date-released: 2026-07-30
+version: v2.0.0
+date-released: 2026-12-01
 license: MIT
 repository-code: "https://github.com/citina/syphilis-hiv-lac-plosmed"
 url: "https://github.com/citina/syphilis-hiv-lac-plosmed"
@@ -11,16 +12,14 @@ doi: 10.5281/zenodo.21737596
 identifiers:
   - type: doi
     value: 10.5281/zenodo.21737596
-    description: "Concept DOI (resolves to all versions)"
+    description: "Concept DOI (resolves to the latest version)"
   - type: doi
     value: 10.5281/zenodo.21737597
-    description: "DOI for version v1.0.0"
-# NOTE: verify given/family name splits below before publishing.
+    description: "DOI for version v1.0.0 (first submission)"
 authors:
   - given-names: Citina
     family-names: Liang
     affiliation: "University of Southern California"
-    orcid: ""
   - given-names: Ayako
     family-names: "Miyashita Ochoa"
     affiliation: "University of California, Los Angeles"
@@ -59,7 +58,33 @@ authors:
     affiliation: "University of Southern California"
 preferred-citation:
   type: article
-  title: "Evaluating Diagnosis and DoxyPEP Interventions for Syphilis-HIV Co-infection in Men Who Have Sex with Men in Los Angeles County"
+  title: "Evaluating Screening and DoxyPEP Interventions for Syphilis-HIV Co-infection in Men Who Have Sex with Men in Los Angeles County"
   journal: "PLOS Medicine"
   year: 2026
-  # doi: ""            # add the article DOI here when available
+  authors:
+    - given-names: Citina
+      family-names: Liang
+    - given-names: Ayako
+      family-names: "Miyashita Ochoa"
+    - given-names: "Alexandra C."
+      family-names: Avendaño
+    - given-names: Juli
+      family-names: Carlos-Henderson
+    - given-names: Lydia
+      family-names: Lising
+    - given-names: Jane
+      family-names: "Rohde Bowers"
+    - given-names: Sonali
+      family-names: Kulkarni
+    - given-names: Kathleen
+      family-names: Poortinga
+    - given-names: Kwa
+      family-names: Sey
+    - given-names: Julie
+      family-names: Tolentino
+    - given-names: "Mario J."
+      family-names: Pérez
+    - given-names: "Ian W."
+      family-names: Holloway
+    - given-names: Sze-chuan
+      family-names: Suen

@@ -1,0 +1,83 @@
+# Outreach screening program scenarios (Rev2026; paper_main/plos_med/rev2026_plan.md Sections 2.1 and 4).
+# From January of the intervention start year (2027), each month the program screens
+# monthly_screens people drawn at random from MSM who are alive and not already diagnosed
+# with syphilis (sy_aware==0); DoxyPEP users are eligible. Screened people with early or
+# late latent syphilis are diagnosed (sy_shellMod.m, section 5).
+# Levels: 4,000 / 8,000 / 12,000 a month (S50-S52), the extra screening volume of the submitted
+# 1.1x / 1.2x / 1.3x Dx scenarios in January 2027 (48K / 96K / 144K a year); 16,000 / 20,000 a
+# month (S53, S54) for the appendix (S54 is defined but not in the revision run list, Citina 2026-11-17).
+# target: care-status group the draw comes from: all, est (EIC only) or new (not-EIC only).
+# dp_multiplier: DoxyPEP start-rate multiplier applied from the same month (1 = status quo
+#   rates), as in the DoxyPEP expansion scenarios (S14 / S32 / S35 = 6 / 12 / 18).
+# Combined strategies S55-S63: program 4,000 / 8,000 / 12,000 x DoxyPEP 6x / 12x / 18x, in the
+#   order of the submitted S36-S44.
+# Targeted program at the 4,000 program's budget (S64 EIC only, S65 not-EIC only): the S50
+#   program screens 20.65% EIC men (base case, 300 iterations, 2027-2035; 20.4%-20.8% by year),
+#   so it costs 4,000 x (0.2065 x $70.47 + 0.7935 x $123.21) = about $449,000 a month
+#   (outreach $15 + screen $55.47 EIC; outreach $50 + screen $73.21 not-EIC). The same budget
+#   screens 6,374 EIC men or 3,646 not-EIC men a month.
+# Targeted program with the 4,000 program's number of people (S66 EIC only, S67 not-EIC only): 4,000 screens a
+#   month from one care-status group (main text; S64 / S65, the equal-budget version, are appendix scenarios).
+# dp_target / dp_extra (added 2026-11-17): targeted DoxyPEP. dp_target none / est (EIC only) / new (not-EIC only);
+#   from January 2027 the model forces, each month, the extra DoxyPEP start visits of dp_extra x DoxyPEP for all
+#   (6 / 12 / 18) in that group: column extra_<dp_extra>x of targeted_dp_extra_starts_rev2026.csv (base-case m x
+#   DoxyPEP minus status quo start visits, 300 iterations), drawn from men 18+ in the group who were off DoxyPEP at
+#   the start of the month and are not diagnosed with syphilis, as S48 / S49 (which keep their own file).
+# Smaller programs (appendix sweep): S68 1,000 a month, S69 2,000 a month.
+# Reviewer 2 targeted grid (same number of people / same extra start visits as the untargeted strategy):
+#   S70 / S71 8k Screening, EIC / not-EIC; S72 / S73 12k Screening, EIC / not-EIC (monthly_screens from one group);
+#   S74 / S75 6x DoxyPEP, EIC / not-EIC; S76 / S77 18x DoxyPEP, EIC / not-EIC (no program, monthly_screens 0);
+#   S78 / S79 4k Screening + 6x DP, EIC / not-EIC; S80 / S81 12k Screening + 18x DP, EIC / not-EIC; S82 / S83 4k +
+#   18x; S84 / S85 8k + 6x; S86 / S87 8k + 18x; S88 / S89 12k + 6x (Citina 2026-11-17: every combination of 4k / 8k /
+#   12k Screening with 6x / 18x DP; the program and the forced DoxyPEP starts in the same group; DoxyPEP start
+#   rates otherwise the status quo, dp_multiplier 1); S90 / S91 4k + 12x, S92 / S93 8k + 12x, S94 / S95 12k + 12x
+#   (added 2026-11-23, batch 10: the 12x DP combinations, so all 15 main strategies have both targeted versions).
+#   For rows without a program, target names the group of the DoxyPEP starts only.
+# Read at runtime by hiv_shellMod.m for scenarios >= 50.
+scenario,monthly_screens,target,dp_multiplier,dp_target,dp_extra
+50,4000,all,1,none,0
+51,8000,all,1,none,0
+52,12000,all,1,none,0
+53,16000,all,1,none,0
+54,20000,all,1,none,0
+55,4000,all,6,none,0
+56,4000,all,12,none,0
+57,4000,all,18,none,0
+58,8000,all,6,none,0
+59,8000,all,12,none,0
+60,8000,all,18,none,0
+61,12000,all,6,none,0
+62,12000,all,12,none,0
+63,12000,all,18,none,0
+64,6374,est,1,none,0
+65,3646,new,1,none,0
+66,4000,est,1,none,0
+67,4000,new,1,none,0
+68,1000,all,1,none,0
+69,2000,all,1,none,0
+70,8000,est,1,none,0
+71,8000,new,1,none,0
+72,12000,est,1,none,0
+73,12000,new,1,none,0
+74,0,est,1,est,6
+75,0,new,1,new,6
+76,0,est,1,est,18
+77,0,new,1,new,18
+78,4000,est,1,est,6
+79,4000,new,1,new,6
+80,12000,est,1,est,18
+81,12000,new,1,new,18
+82,4000,est,1,est,18
+83,4000,new,1,new,18
+84,8000,est,1,est,6
+85,8000,new,1,new,6
+86,8000,est,1,est,18
+87,8000,new,1,new,18
+88,12000,est,1,est,6
+89,12000,new,1,new,6
+90,4000,est,1,est,12
+91,4000,new,1,new,12
+92,8000,est,1,est,12
+93,8000,new,1,new,12
+94,12000,est,1,est,12
+95,12000,new,1,new,12

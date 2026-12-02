@@ -1,13 +1,19 @@
-% NEED TO DOCUMENT THE CHANGES I MADE!!!!!
+% Apply a death transition CSV (one row per single year of age) to the given rows, scaling each
+% row's probability by the calibration constant of its age band (<30, 30-49, 50-64, 65+).
+% prob_col: name of the probability column (default 'prob'). Jun2026 and the calibration passed
+% 'prop', which matches no column, so no one transitioned (random numbers are still drawn).
 
 function [updated_state_matrix, transitionTally] = transition5_ageSplit(transition,transition_path, state_matrix, StateMatCols, state_mat_demog_group_idx,...
-                                                                        calib_a1, calib_a2, calib_a3, calib_a4)
+                                                                        calib_a1, calib_a2, calib_a3, calib_a4, prob_col)
+    if nargin < 10
+        prob_col = 'prob';
+    end
     
     % make a copy of the state matrix such that a tally can be made of the number of changes that occur
     state_matrix_copy = state_matrix;
 
     % Read in transition matrix
-    [state_trans_mat, StateTransCols] = read_table(transition_path);
+    [state_trans_mat, StateTransCols] = read_table_cached(transition_path);
 
     
     % Find the people who are in the starting state within the
@@ -46,7 +52,7 @@ function [updated_state_matrix, transitionTally] = transition5_ageSplit(transiti
         state_idx = find(contains(fieldnames(StateTransCols), 'state'));
 
         % Get all prob index
-        prob_idx = find(contains(fieldnames(StateTransCols), 'prop'));
+        prob_idx = find(contains(fieldnames(StateTransCols), prob_col));
 
         
         % Look up probabilities from the table associated with this

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Score one calibration step after its array tasks (calibration_step.sbatch.example) have finished:
+#   sbatch --dependency=afterany:<array job id> --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_STEP=stage1_r1 \
+#          pipeline/calibration/calibration_score.sbatch
+# PYTHON_BIN: a python3 with numpy and pandas (the cluster's python modules have neither; e.g.
+#   PYTHON_BIN=$HOME/venvs/syphilis_calib/bin/python). Writes fit_scores.csv and fit_by_target.csv in the step folder.
+
+#SBATCH --account=<account>
+#SBATCH --partition=<partition>
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=8G
+#SBATCH --time=0:30:00
+#SBATCH --job-name=syp_cal_score
+#SBATCH --output=logs/%x-%j.out
+
+if [[ -z "${CALIB_OUT_DIR:-}" || -z "${CALIB_STEP:-}" ]]; then
+    echo "Set CALIB_OUT_DIR and CALIB_STEP." >&2
+    exit 2
+fi
+PYTHON_BIN=${PYTHON_BIN:-python3}
+ROOT="$(cd "${SLURM_SUBMIT_DIR:-$(pwd)}" && pwd)"
+cd "$ROOT"
+STAGE=${CALIB_STAGE:-$(awk -F, -v s="$CALIB_STEP" '$1 == s {print $2}' input_data/calibration_targets/calibration_param/calibration_steps.csv)}
+if [[ -z "$STAGE" ]]; then
+    echo "No step $CALIB_STEP in calibration_steps.csv" >&2
+    exit 2
+fi
+"$PYTHON_BIN" analysis/calibration/calibration_fit.py "$CALIB_OUT_DIR/$CALIB_STEP" --stage "$STAGE"

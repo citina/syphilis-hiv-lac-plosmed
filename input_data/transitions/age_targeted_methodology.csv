@@ -1,0 +1,85 @@
+# S45 / S46 / S47 scenario design documentation
+#
+# APPROACH: Exact-budget targeting (Approach B with pre-run references), monthly resolution
+# Goal: redirect the same total additional DP initiations that S2 (2x for all),
+#       S6 (4x for all), or S14 (6x for all) generate over baseline S0, but
+#       restrict those extra initiations entirely to people aged 18-24.
+#       All other ages remain at S0 baseline rates.
+#
+# Implementation:
+#   - Baseline DP initiation rate unchanged for all ages (no doxypep_path or multiplier override)
+#   - Each simulation MONTH, an additional round(monthly_extra) people aged 18-24
+#     are randomly selected from the eligible pool and forced to start DP.
+#   - Eligibility: alive, age 18-24, not currently on DP (doxypep==0), and not
+#     aware of syphilis infection (sy_aware==0).
+#     sy_status is NOT screened. Forced initiates therefore pass through the
+#     same post-initiation sy_aware testing block as organic initiates
+#     (sy_shellMod.m); those carrying undiagnosed syphilis are diagnosed there,
+#     removed from DP, and never counted in new_on_dp. See REALIZED VS TARGET
+#     below. (An earlier version of this note described an sy_status==0
+#     eligibility filter intended to avoid that undercount; no such filter was
+#     ever implemented, and the runs do not include it.)
+#   - Per-(year, month) targets live in age_targeted_extra_doses_monthly.csv and
+#     are read at runtime by hiv_shellMod.m.
+#
+# Data source:
+#   AvgTally_<scenario>.csv (monthly tally averaged across 50 Monte Carlo iterations)
+#   from these reference runs:
+#       Apr082026_S0_hi  (baseline)
+#       Apr082026_S2_hi  (2x DP for all)  -> S45
+#       Apr082026_S6_hi  (4x DP for all)  -> S46
+#       Apr082026_S14_hi (6x DP for all)  -> S47
+#
+# Key formula (per simulation month m of year y):
+#   s45_monthly_extra(y,m) = max(0, new_on_dp_total_S2(y,m)  - new_on_dp_total_S0(y,m))
+#   s46_monthly_extra(y,m) = max(0, new_on_dp_total_S6(y,m)  - new_on_dp_total_S0(y,m))
+#   s47_monthly_extra(y,m) = max(0, new_on_dp_total_S14(y,m) - new_on_dp_total_S0(y,m))
+#
+# new_on_dp_total is a FLOW measure (initiations per month), not a stock measure.
+# It is the quantity the monthly targets are built from.
+#
+# REALIZED VS TARGET (measured on the Jun2026 600-iteration runs, 2027-2035):
+# realized excess new_on_dp_total in S45/S46/S47 runs ~1.3% / ~1.7% / ~2.1%
+# below the planned monthly_extra. Both causes are accounting artifacts of the
+# new_on_dp definition rather than under-delivery of doses:
+#   1. Gate removal. Forced initiates with undiagnosed syphilis (sy_status>0 and
+#      sy_aware==0) are diagnosed by the post-initiation testing block and set
+#      back to doxypep==0 before the tally. Upper bound at 6x: 3.79/month.
+#   2. Re-initiation invisibility (dominant; grows with dose). new_on_dp requires
+#      dp_prior_dp==0, snapshotted at the TOP of the DP block in sy_shellMod.m,
+#      whereas forced-injection eligibility only requires doxypep==0 at injection
+#      time. Men who were on DP at the snapshot and discontinued earlier in the
+#      same month are restarted and consume drug, but do not register as new
+#      starts. This scales with the DP stock in ages 18-24 (on_dp_age1: 255 under
+#      S0 vs 7072 under S47), so the loss rises from ~0.8% in 2027 to a ~2.3%
+#      plateau at 6x.
+# Ruled out as causes: rounding of the monthly target (-0.02/month) and the
+# min() eligible-pool cap (pool is tens of thousands vs <=473 injections/month).
+#
+# VERIFY THE BUDGET MATCH ON PERSON-MONTHS, NOT INITIATIONS. DP drug cost scales
+# with time on treatment, so on_dp_total is the correct budget measure. On that
+# basis the redirected scenarios deliver 95.6% / 95.5% / 95.5% of the incremental
+# DP person-months of S2 / S6 / S14 -- stable across dose levels, unlike the
+# initiation measure. The redirect therefore uses slightly LESS drug than the
+# broad expansion it is compared against.
+
+field,value,unit
+S0_new_on_dp_total_avg_2027_2035,94.29,initiations/month (mean across 108 months 2027-2035)
+S2_new_on_dp_total_avg_2027_2035,186.75,initiations/month
+S6_new_on_dp_total_avg_2027_2035,367.59,initiations/month
+S14_new_on_dp_total_avg_2027_2035,543.22,initiations/month
+S45_monthly_extra_avg,92.80,initiations/month (mean of S2  - S0)
+S46_monthly_extra_avg,273.64,initiations/month (mean of S6  - S0)
+S47_monthly_extra_avg,448.93,initiations/month (mean of S14 - S0)
+
+# Realized values measured on the Jun2026 600-iteration runs, 2027-2035.
+# Planned-target rows above derive from the 50-iteration Apr082026 reference runs;
+# the two agree closely (600-iter S2/S6/S14 excess = 92.71 / 273.40 / 448.40).
+S45_realized_extra_new_on_dp,91.55,initiations/month (98.7% of planned target)
+S46_realized_extra_new_on_dp,269.01,initiations/month (98.4% of planned target)
+S47_realized_extra_new_on_dp,439.65,initiations/month (98.0% of planned target)
+S45_pct_incremental_dp_person_months_vs_S2,95.6,percent (on_dp_total basis)
+S46_pct_incremental_dp_person_months_vs_S6,95.5,percent (on_dp_total basis)
+S47_pct_incremental_dp_person_months_vs_S14,95.5,percent (on_dp_total basis)
+
+# Monthly target series: age_targeted_extra_doses_monthly.csv

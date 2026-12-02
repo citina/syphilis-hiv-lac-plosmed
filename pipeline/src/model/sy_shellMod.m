@@ -40,11 +40,34 @@ sy_tally_monthly = calculateGroupTallies('new_com_trt_early', early_trt_vec, sta
 late_trt_vec = sy_trt~=sy_trt_prior_trt & sy_status==2 & alive==1;
 sy_tally_monthly = calculateGroupTallies('new_com_trt_late', late_trt_vec, state_matrix, StateMatCols, sy_tally_monthly, false);
 
+% Rev2026 (trt_once): this was the man's one draw for this opportunity (the month after diagnosis, sy_trt 0, after a
+% failed treatment, sy_trt 3, or after treatment was offered again at a screen, sy_trt 4); a man who did not complete
+% gets no further draws until he is next screened (sy_trt 2; section 5). Jun2026: sy_trt is reset to 0 below and the
+% draw repeats every month.
+if trt_once
+    trt_missed = alive==1 & sy_aware==1 & sy_status~=0 & ...
+                 (sy_trt_prior_trt==0 | sy_trt_prior_trt==3 | sy_trt_prior_trt==4) & sy_trt~=1;
+    state_matrix(trt_missed, StateMatCols.sy_trt) = 2;
+    sy_tally_monthly(find_tally_idx('new_trt_missed_early')) = sum(trt_missed & sy_status==1);
+    sy_tally_monthly(find_tally_idx('new_trt_missed_late')) = sum(trt_missed & sy_status==2);
+    % Completions at the first draw after diagnosis (surveillance counts each diagnosis adequately treated once)
+    trt_first = alive==1 & sy_trt==1 & sy_trt_prior_trt==0;
+    sy_tally_monthly(find_tally_idx('new_com_trt_first_early')) = sum(trt_first & sy_status==1);
+    sy_tally_monthly(find_tally_idx('new_com_trt_first_late')) = sum(trt_first & sy_status==2);
+end
+
 %%%%%%%%%%%%%%%%%%%%%%%%% 3. Syphilis recovery %%%%%%%%%%%%%%%%%%%%%%%%%
 % Process recovery based on treatment effectiveness
 % Treatment effectiveness varies by HIV status and syphilis stage
 sy_status_prior_recovery = state_matrix(:, StateMatCols.sy_status);
-[state_matrix, ~]  = sy_transition('sy_status', sy_trted_path, state_matrix, StateMatCols);
+% Sensitivity analysis: config.cure_mult (SYPHILIS_CURE_MULT) multiplies every cure probability from January of the
+% intervention start year. It is 1 before that year and when the field is absent; sy_transition draws one random
+% number per eligible man whatever the probability, so the random stream does not change.
+cure_mult = 1.0;
+if isfield(config, 'cure_mult') && ~isempty(config.cure_mult) && yearNum >= config.interventionStart_yr
+    cure_mult = config.cure_mult;
+end
+[state_matrix, ~]  = sy_transition('sy_status', sy_trted_path, state_matrix, StateMatCols, cure_mult);
 
 % Update syphilis status after recovery
 sy_status = state_matrix(:, StateMatCols.sy_status);
@@ -57,7 +80,16 @@ sy_tally_monthly = calculateGroupTallies('new_recovered_late', late_recovered_ve
 
 % Reset treatment status = 0 for all individuals
 % If someone completes treatment but doesn't recover, their treatment status should be reset to 0
-state_matrix(:, StateMatCols.sy_trt) = 0;
+% Rev2026 (trt_once): recovered men return to 0; a completed treatment that did not cure is a failure (sy_trt 3),
+% offered again next month at the first-month probability; men who did not complete keep 2.
+if trt_once
+    sy_trt_now = state_matrix(:, StateMatCols.sy_trt);
+    state_matrix(sy_trt_now==1 & sy_status==0, StateMatCols.sy_trt) = 0;
+    state_matrix(sy_trt_now==1 & sy_status~=0, StateMatCols.sy_trt) = 3;
+    clear sy_trt_now
+else
+    state_matrix(:, StateMatCols.sy_trt) = 0;
+end
 
 % Reset awareness status for recovered individuals
 new_recovered_id = find(sy_status~=sy_status_prior_recovery & alive==1);
@@ -72,7 +104,7 @@ sy_trt = state_matrix(:, StateMatCols.sy_trt);
 sy_aware = state_matrix(:, StateMatCols.sy_aware);
 
 % Update new patient status after recovery
-state_matrix = updatePatientStatus(state_matrix, StateMatCols);
+state_matrix = updatePatientStatus(state_matrix, StateMatCols, [], eic_keep);
 new_patient = state_matrix(:, StateMatCols.new);
 
 %%%%%%%%%%%%%%%%%%%%%%%%% 4. DoxyPEP management %%%%%%%%%%%%%%%%%%%%%%%%
@@ -83,6 +115,7 @@ new_patient = state_matrix(:, StateMatCols.new);
 % Store DoxyPEP status before changes
 dp_prior_dp = state_matrix(:, StateMatCols.doxypep);
 sy_aware_prior_aware_dp = state_matrix(:, StateMatCols.sy_aware);
+dp_tested = false(size(dp_prior_dp)); % tested for syphilis at DoxyPEP initiation this month (set below)
 
 if config.flags.dpOn==1
     if ((yearNum==2023 && mth >=4) || yearNum>2023) % DoxyPEP available since April 2023
@@ -96,7 +129,7 @@ if config.flags.dpOn==1
         state_matrix(dp_aware_alive_idx, StateMatCols.doxypep) = 0;
     
         % Process DoxyPEP initiation
-        % Targeting scenarios (S8, S11, S13, S19, S20): use CSV path. Others: base path + doxypep_multiplier.
+        % Targeting scenarios (S20, S28): use CSV path. Others: base path + doxypep_multiplier.
         if exist('doxypep_path', 'var') && ~isempty(doxypep_path)
             [state_matrix, doxypep_tally] = sy_transition('doxypep', doxypep_path, state_matrix, StateMatCols);
         else
@@ -113,8 +146,12 @@ if config.flags.dpOn==1
         doxypep = state_matrix(:, StateMatCols.doxypep);
         
         % Age restriction: Only people aged 18 and older can take DoxyPEP
-        % Remove DoxyPEP from anyone under 18 (skip for S18 and S19, which allow <18)
-        if ~(isfield(config,'scenario') && (config.scenario==18 || config.scenario==19 || config.scenario==21 || config.scenario==23 || config.scenario==25))
+        % Remove DoxyPEP from anyone under 18 (skip for S18, which allows ages 15-17 from the intervention
+        % start year, January 2027, like every other strategy; Rev2026). config.flags.s18From2023 = 1
+        % (SYPHILIS_S18_FROM_2023=1) keeps the Jun2026 rule: 15-17 allowed whenever DoxyPEP is available (April 2023).
+        allow_1517 = isfield(config,'scenario') && config.scenario==18 && ...
+            (yearNum >= config.interventionStart_yr || (isfield(config.flags,'s18From2023') && config.flags.s18From2023==1));
+        if ~allow_1517
             under_18_on_dp = find(age < 18 & doxypep == 1 & alive == 1);
             state_matrix(under_18_on_dp, StateMatCols.doxypep) = 0;
             doxypep = state_matrix(:, StateMatCols.doxypep);
@@ -124,16 +161,29 @@ if config.flags.dpOn==1
         % The dp_extra_*_monthly variables are set each month in hiv_shellMod from
         % precomputed monthly lookups:
         %   S45/S46/S47 -> dp_extra_1824_monthly  (S2/S6/S14 - S0, redirected to 18-24)
-        %                  from data/inputs/transitions/age_targeted_extra_doses_monthly.csv
+        %                  from input_data/transitions/age_targeted_extra_doses_monthly_rev2026.csv
+        %                  (Jun2026 file age_targeted_extra_doses_monthly.csv with dpTargetDosesJun2026 = 1)
         %   S48         -> dp_extra_eic_monthly   (S32 - S0,  redirected to established/EIC)
         %   S49         -> dp_extra_nonEic_monthly (S32 - S0, redirected to new/non-EIC)
-        %                  S48/S49 from data/inputs/transitions/subgroup_targeted_extra_doses_monthly.csv
+        %                  S48/S49 from input_data/transitions/subgroup_targeted_extra_doses_monthly.csv
+        %   S74-S95     -> dp_extra_eic_monthly or dp_extra_nonEic_monthly (6x / 12x / 18x DP - S0 to EIC / non-EIC,
+        %                  dp_target / dp_extra of outreach_screening_programs.csv; counts from
+        %                  input_data/transitions/targeted_dp_extra_starts_rev2026.csv)
         % Eligible: alive, in the targeted subgroup, not already on DP, not currently sy_aware.
         % Forced initiates pass through the same sy_aware testing below, so infected
         % individuals are diagnosed and removed from DP identically to organic initiates.
+        % Rev2026 (S45-S49, S74-S95): the forced starts go to men who were not on DoxyPEP at the start of the
+        % month. A man who stopped this month and is drawn again is not a new start in the tally
+        % (dp_prior_dp==0 & doxypep==1), so his forced visit would be used without a counted start.
+        % config.flags.dpTargetDosesJun2026 = 1 keeps the Jun2026 draw (anyone with doxypep==0).
+        dp_extra_off_vec = doxypep==0 & dp_prior_dp==0;
+        if isfield(config.flags, 'dpTargetDosesJun2026') && config.flags.dpTargetDosesJun2026==1
+            dp_extra_off_vec = doxypep==0;
+        end
+
         if exist('dp_extra_1824_monthly', 'var') && dp_extra_1824_monthly > 0
             n_extra = round(dp_extra_1824_monthly);
-            eligible_extra = find(alive==1 & age>=18 & age<=24 & doxypep==0 & sy_aware==0);
+            eligible_extra = find(alive==1 & age>=18 & age<=24 & dp_extra_off_vec & sy_aware==0);
             if n_extra > 0 && ~isempty(eligible_extra)
                 n_to_add = min(n_extra, length(eligible_extra));
                 sel_idx = eligible_extra(randperm(length(eligible_extra), n_to_add));
@@ -144,7 +194,7 @@ if config.flags.dpOn==1
 
         if exist('dp_extra_eic_monthly', 'var') && dp_extra_eic_monthly > 0
             n_extra = round(dp_extra_eic_monthly);
-            eligible_extra = find(alive==1 & new_patient==0 & age>=18 & doxypep==0 & sy_aware==0);
+            eligible_extra = find(alive==1 & new_patient==0 & age>=18 & dp_extra_off_vec & sy_aware==0);
             if n_extra > 0 && ~isempty(eligible_extra)
                 n_to_add = min(n_extra, length(eligible_extra));
                 sel_idx = eligible_extra(randperm(length(eligible_extra), n_to_add));
@@ -155,7 +205,7 @@ if config.flags.dpOn==1
 
         if exist('dp_extra_nonEic_monthly', 'var') && dp_extra_nonEic_monthly > 0
             n_extra = round(dp_extra_nonEic_monthly);
-            eligible_extra = find(alive==1 & new_patient==1 & age>=18 & doxypep==0 & sy_aware==0);
+            eligible_extra = find(alive==1 & new_patient==1 & age>=18 & dp_extra_off_vec & sy_aware==0);
             if n_extra > 0 && ~isempty(eligible_extra)
                 n_to_add = min(n_extra, length(eligible_extra));
                 sel_idx = eligible_extra(randperm(length(eligible_extra), n_to_add));
@@ -164,13 +214,26 @@ if config.flags.dpOn==1
             doxypep = state_matrix(:, StateMatCols.doxypep);
         end
 
+        % Tally initiators who test positive at the initiation visit, by care status before
+        % initiation. They are diagnosed and do not start DoxyPEP (below), so new_on_dp misses
+        % them; the cost model charges them the initiation visit and tests without doxycycline.
+        dp_init_sy_pos_vec = dp_prior_dp==0 & doxypep==1 & (sy_status==1 | sy_status==2) & sy_aware==0 & alive==1;
+        sy_tally_monthly(find_tally_idx('new_dp_init_sy_pos_new')) = sum(dp_init_sy_pos_vec & new_patient==1);
+        sy_tally_monthly(find_tally_idx('new_dp_init_sy_pos_est')) = sum(dp_init_sy_pos_vec & new_patient==0);
+
         % Process syphilis testing during DoxyPEP initiation
-        % Individuals initiating DoxyPEP are tested for syphilis
+        % Individuals initiating DoxyPEP are tested for syphilis; continuing users are
+        % screened on the routine EIC schedule (section 5).
         % If found positive (sy_status=1 or 2), discontinue DoxyPEP and mark as aware
-        sy_early_aware_from_dp_id = find(doxypep==1 & sy_status==1 & sy_aware==0 & alive==1);
-        sy_early_aware_from_dp_vec = doxypep==1 & sy_status==1 & sy_aware==0 & alive==1;
-        sy_late_aware_from_dp_id = find(doxypep==1 & sy_status==2 & sy_aware==0 & alive==1);
-        sy_late_aware_from_dp_vec = doxypep==1 & sy_status==2 & sy_aware==0 & alive==1;
+        % config.flags.dpMonthlyTest = 1 restores the Jun2026 rule (every user tested every month).
+        dp_tested = dp_prior_dp==0 & doxypep==1;
+        if isfield(config.flags, 'dpMonthlyTest') && config.flags.dpMonthlyTest==1
+            dp_tested = doxypep==1;
+        end
+        sy_early_aware_from_dp_id = find(dp_tested & sy_status==1 & sy_aware==0 & alive==1);
+        sy_early_aware_from_dp_vec = dp_tested & sy_status==1 & sy_aware==0 & alive==1;
+        sy_late_aware_from_dp_id = find(dp_tested & sy_status==2 & sy_aware==0 & alive==1);
+        sy_late_aware_from_dp_vec = dp_tested & sy_status==2 & sy_aware==0 & alive==1;
         sy_aware_from_dp_id = [sy_early_aware_from_dp_id; sy_late_aware_from_dp_id];
         state_matrix(sy_aware_from_dp_id, StateMatCols.doxypep) = 0;
         state_matrix(sy_aware_from_dp_id, StateMatCols.sy_aware) = 1;
@@ -193,141 +256,178 @@ if config.flags.dpOn==1
     sy_tally_monthly(find_tally_idx('new_late_sy_aware_byDP')) = length(sy_late_aware_from_dp_id);
 
     % Update new patient status after DoxyPEP changes
-    state_matrix = updatePatientStatus(state_matrix, StateMatCols);
+    state_matrix = updatePatientStatus(state_matrix, StateMatCols, [], eic_keep);
     new_patient = state_matrix(:, StateMatCols.new);
 end
 
 %%%%%%%%%%%%%%%%%%%%%%%%% 5. Syphilis awareness %%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Early-stage: CSV-based transition; apply sy_diagnosis_multiplier when set (e.g. S1, S4, S5, S9, S10)
+% S50+: outreach screening program. prog_screen_monthly (set in hiv_shellMod) people are
+% drawn at random from MSM who are alive and not already diagnosed (sy_aware==0), DoxyPEP
+% users included (S64-S67, S70-S73, S78-S95: from EIC men only / not-EIC men only, prog_screen_target = est / new);
+% those with early or late latent syphilis are diagnosed. Placed before
+% routine diagnosis, so people the program diagnoses are not diagnosed again by routine
+% screening this month; program diagnoses also enter the standard new_aware_* tallies.
+% Program tallies are by care status at screening (new = not-EIC, est = EIC). With dx_screen, everyone
+% the program screens (negatives included) is left out of this month's routine screening draw.
+prog_screened = false(size(alive));
+if exist('prog_screen_monthly', 'var') && prog_screen_monthly > 0
+    sy_aware = state_matrix(:, StateMatCols.sy_aware); % includes diagnoses at DoxyPEP initiation
+    eligible_prog_vec = alive==1 & sy_aware==0;
+    if exist('prog_screen_target', 'var')   % S64 / S65: the draw comes from one care-status group
+        if strcmp(prog_screen_target, 'est')
+            eligible_prog_vec = eligible_prog_vec & new_patient==0;
+        elseif strcmp(prog_screen_target, 'new')
+            eligible_prog_vec = eligible_prog_vec & new_patient==1;
+        end
+    end
+    eligible_prog = find(eligible_prog_vec);
+    n_prog = min(round(prog_screen_monthly), length(eligible_prog));
+    prog_idx = eligible_prog(randperm(length(eligible_prog), n_prog));
+    prog_early_idx = prog_idx(sy_status(prog_idx)==1);
+    prog_late_idx = prog_idx(sy_status(prog_idx)==2);
+    state_matrix([prog_early_idx; prog_late_idx], StateMatCols.sy_aware) = 1;
+    prog_screened(prog_idx) = true;
+
+    sy_tally_monthly(find_tally_idx('new_prog_screen_new')) = sum(new_patient(prog_idx)==1);
+    sy_tally_monthly(find_tally_idx('new_prog_screen_est')) = sum(new_patient(prog_idx)==0);
+    sy_tally_monthly(find_tally_idx('new_prog_aware_early_new')) = sum(new_patient(prog_early_idx)==1);
+    sy_tally_monthly(find_tally_idx('new_prog_aware_early_est')) = sum(new_patient(prog_early_idx)==0);
+    sy_tally_monthly(find_tally_idx('new_prog_aware_late_new')) = sum(new_patient(prog_late_idx)==1);
+    sy_tally_monthly(find_tally_idx('new_prog_aware_late_est')) = sum(new_patient(prog_late_idx)==0);
+end
+sy_aware_prior_routine = state_matrix(:, StateMatCols.sy_aware);
+
+% Scenario diagnosis multiplier (S4, S5, S29-S31, S36-S44): on the Jun2026 diagnosis probabilities, or on the
+% routine screening probability with dx_screen
 if exist('sy_diagnosis_multiplier', 'var')
     diag_mult = sy_diagnosis_multiplier;
 else
     diag_mult = 1.0;
 end
-[state_matrix, ~] = sy_transition('sy_aware', sy_aware_early_path, state_matrix, StateMatCols, diag_mult);
 
-% Update awareness status after changes
-sy_aware = state_matrix(:, StateMatCols.sy_aware);
+if ~dx_screen
+    sy_dx_jun2026; % Jun2026 diagnosis probabilities (sy_dx_jun2026.m)
+else
+    % Rev2026 (config.flags.dxScreen = 1; parameters sy_dx in load_parameters.m). An early infection still
+    % undiagnosed sym_month months after infection is diagnosed through symptoms with probability p_sym (PEH
+    % half); late latent syphilis has no symptom pathway. Then alive men not yet diagnosed, and not tested this
+    % month at DoxyPEP initiation, by the outreach program, or at a symptom-driven visit, are screened with
+    % probability 1 - exp(-1/T): T = 4.5 months EIC, 12 not-EIC, PEH half, times the scenario multipliers. Each
+    % man's screen is his own draw, so a man tested elsewhere this month is not replaced by another. For late
+    % latent syphilis the probability falls by exp(-k t), t = years since infection (men undiagnosed for years
+    % test less). A screen finds any infection (sensitivity 1); uninfected men screened are negatives, tallied
+    % for the routine screening cost.
+    p_sym = sy_dx.p_sym * ones(size(alive));
+    p_sym(peh==1) = p_sym(peh==1) * sy_dx.peh_rel;
+    sym_dx = alive==1 & sy_status==1 & sy_infct_mth==sy_dx.sym_month & sy_aware_prior_routine==0 & ...
+             (rand(size(alive)) < p_sym);
+    state_matrix(sym_dx, StateMatCols.sy_aware) = 1;
 
-% Apply time-dependent diagnosis probability for late-stage patients
-% For late-stage (sy_status==2) patients (new or established), apply a monthly
-% diagnosis probability that starts from the CSV-based rate and decreases
-% exponentially with time since infection.
-
-% Identify late-stage patients who are currently unaware
-late_unaware = (sy_status == 2) & (sy_aware == 0) & (alive == 1);
-
-if any(late_unaware)
-    idx_late = find(late_unaware);
-    
-    % Time since infection in years
-    t_years = sy_infct_mth(idx_late) / 12;
-    
-    % Read late-stage diagnosis probabilities from the late-only transition file
-    [sy_aware_mat, SyAwareCols] = read_table(sy_aware_late_path);
-    late_rows = sy_aware_mat;  % file contains only late-stage rows
-
-    % Extract baseline monthly diagnosis probabilities for late-stage by
-    % new/est and PEH status (if rows are missing, probabilities default to 0).
-    prob_late_est_nonpeh = 0;
-    prob_late_est_peh    = 0;
-    prob_late_new_nonpeh = 0;
-    prob_late_new_peh    = 0;
-
-    if ~isempty(late_rows)
-        mask_est_nonpeh = (late_rows(:, SyAwareCols.new) == 0) & (late_rows(:, SyAwareCols.peh) == 0);
-        mask_est_peh    = (late_rows(:, SyAwareCols.new) == 0) & (late_rows(:, SyAwareCols.peh) == 1);
-        mask_new_nonpeh = (late_rows(:, SyAwareCols.new) == 1) & (late_rows(:, SyAwareCols.peh) == 0);
-        mask_new_peh    = (late_rows(:, SyAwareCols.new) == 1) & (late_rows(:, SyAwareCols.peh) == 1);
-
-        if any(mask_est_nonpeh)
-            prob_late_est_nonpeh = late_rows(find(mask_est_nonpeh, 1), SyAwareCols.prob);
-        end
-        if any(mask_est_peh)
-            prob_late_est_peh = late_rows(find(mask_est_peh, 1), SyAwareCols.prob);
-        end
-        if any(mask_new_nonpeh)
-            prob_late_new_nonpeh = late_rows(find(mask_new_nonpeh, 1), SyAwareCols.prob);
-        end
-        if any(mask_new_peh)
-            prob_late_new_peh = late_rows(find(mask_new_peh, 1), SyAwareCols.prob);
-        end
+    p_screen = zeros(size(alive));
+    p_screen(new_patient==0) = (1 - exp(-1/sy_dx.T_est)) * diag_mult * sy_dx_mult_est;
+    p_screen(new_patient==1) = (1 - exp(-1/sy_dx.T_new)) * diag_mult * sy_dx_mult_new;
+    p_screen(peh==1) = p_screen(peh==1) * sy_dx.peh_rel;
+    if hiv_dx_monthly   % men with undiagnosed HIV test less (their screens also test HIV, below)
+        undx_hiv = hiv_status~=0 & hiv_aware==0;
+        p_screen(undx_hiv) = p_screen(undx_hiv) * hiv_dx.screen_rel_undx;
     end
-
-    % Map each late, unaware individual to their CSV-based baseline probability
-    late_is_new = new_patient(idx_late);
-    late_is_peh = peh(idx_late);
-    base_prob_vec = zeros(size(idx_late));
-
-    mask_est_nonpeh_idx = (late_is_new == 0) & (late_is_peh == 0);
-    mask_est_peh_idx    = (late_is_new == 0) & (late_is_peh == 1);
-    mask_new_nonpeh_idx = (late_is_new == 1) & (late_is_peh == 0);
-    mask_new_peh_idx    = (late_is_new == 1) & (late_is_peh == 1);
-
-    base_prob_vec(mask_est_nonpeh_idx) = prob_late_est_nonpeh;
-    base_prob_vec(mask_est_peh_idx)    = prob_late_est_peh;
-    base_prob_vec(mask_new_nonpeh_idx) = prob_late_new_nonpeh;
-    base_prob_vec(mask_new_peh_idx)    = prob_late_new_peh;
-
-    % Apply intervention multiplier if it exists (set in hiv_shellMod.m for
-    % diagnosis-intensifying scenarios)
-    if exist('sy_diagnosis_multiplier', 'var')
-        base_prob_vec = base_prob_vec * sy_diagnosis_multiplier;
-    end
-
-    % Time-dependent diagnosis probability: p(t) = base_prob * exp(-k * t)
-    % As t increases, probability decreases exponentially.
-    k = 0.1;  % Decay rate parameter. Reduced from 0.2 to 0.1 to slow the
-              % year-over-year drop in late diagnosis probability for the
-              % aging initial pool, particularly improving Years 2-4 match.
-    
-    % Calculate monthly diagnosis probability that decays with infection duration
-    p_diagnose = base_prob_vec .* exp(-k * max(t_years, 0));
-    % Ensure probabilities are within [0, 1]
-    p_diagnose = min(max(p_diagnose, 0), 1);
-    
-    % Apply diagnosis probability: draw random numbers and diagnose based on p_diagnose
-    u = rand(size(p_diagnose));
-    diagnose_mask = (u < p_diagnose);
-    
-    if any(diagnose_mask)
-        idx_diagnose = idx_late(diagnose_mask);
-        % Make these individuals aware
-        state_matrix(idx_diagnose, StateMatCols.sy_aware) = 1;
-    end
-    
-    % Refresh sy_aware after applying time-dependent diagnoses
+    p_screen_care = min(p_screen, 1); % before the late latent decay (treatment re-offer below)
+    late_vec = sy_status==2;
+    p_screen(late_vec) = p_screen(late_vec) .* exp(-sy_dx.late_decay * max(sy_infct_mth(late_vec) / 12, 0));
+    p_screen = min(p_screen, 1);
+    screened = alive==1 & sy_aware_prior_routine==0 & ~sym_dx & ~dp_tested & ~prog_screened & ...
+               (rand(size(alive)) < p_screen);
+    state_matrix(screened & sy_status~=0, StateMatCols.sy_aware) = 1;
     sy_aware = state_matrix(:, StateMatCols.sy_aware);
+
+    % Rev2026 (trt_once): a man who did not complete treatment in an earlier month (sy_trt 2, still diagnosed and
+    % infected) is offered treatment again when he is next screened, with his care status's screening probability
+    % (no late latent decay: he was diagnosed). The screen is counted with the routine screens (cost) but is not a
+    % new diagnosis; he gets one more completion draw next month (sy_trt 4).
+    if trt_once
+        trt_reoffer = alive==1 & sy_trt_prior_trt==2 & sy_aware_prior_routine==1 & sy_status~=0 & ...
+                      (rand(size(alive)) < p_screen_care);
+        if ~trt_reoffer_on   % config.flags.trtReoffer = 0: one treatment chance only (the draw is kept for the random stream)
+            trt_reoffer(:) = false;
+        end
+        state_matrix(trt_reoffer, StateMatCols.sy_trt) = 4;
+        sy_tally_monthly(find_tally_idx('new_trt_reoffer_early')) = sum(trt_reoffer & sy_status==1);
+        sy_tally_monthly(find_tally_idx('new_trt_reoffer_late')) = sum(trt_reoffer & sy_status==2);
+        screened = screened | trt_reoffer;
+        clear trt_reoffer
+    end
+    clear p_screen_care
+
+    % Routine screens (negatives included) by care status, DoxyPEP use (inside DoxyPEP care for cost), PEH,
+    % HIV and PrEP; symptom-driven early diagnoses by care status
+    prep_now = state_matrix(:, StateMatCols.prep);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_new')) = sum(screened & new_patient==1);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_est')) = sum(screened & new_patient==0);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_dp_new')) = sum(screened & doxypep==1 & new_patient==1);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_dp_est')) = sum(screened & doxypep==1 & new_patient==0);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_peh')) = sum(screened & peh==1);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_pwh')) = sum(screened & hiv_status~=0);
+    sy_tally_monthly(find_tally_idx('new_routine_screen_prep')) = sum(screened & prep_now==1);
+    sy_tally_monthly(find_tally_idx('new_sym_aware_early_new')) = sum(sym_dx & new_patient==1);
+    sy_tally_monthly(find_tally_idx('new_sym_aware_early_est')) = sum(sym_dx & new_patient==0);
 end
 
-% S12 Contact tracing: trace previous month's contacts of newly diagnosed index cases
-% Placed here (before tally recording) so S12 diagnoses are captured in standard tallies
-s12_id = [];
-if (config.scenario==12) && (yearNum >= config.interventionStart_yr)
-    [state_matrix, sy_tally_monthly, s12_id] = processS12ContactTracing(state_matrix, StateMatCols, sy_tally_monthly, ...
-        sy_aware, sy_aware_prior_aware_dp, alive, sy_status, config, yearNum, mth);
+% Routine diagnoses this month (screening on the usual schedule and symptoms), by care status.
+% Excludes diagnoses at DoxyPEP initiation (section 4) and by the outreach program (above);
+% new_aware_early_* / new_aware_late_* include all of them. The _dp columns are the early part
+% among DoxyPEP users, whose screens are inside DoxyPEP care.
+routine_dx_vec = sy_aware~=sy_aware_prior_routine & alive==1;
+sy_tally_monthly(find_tally_idx('new_routine_aware_early_new')) = sum(routine_dx_vec & sy_status==1 & new_patient==1);
+sy_tally_monthly(find_tally_idx('new_routine_aware_early_est')) = sum(routine_dx_vec & sy_status==1 & new_patient==0);
+sy_tally_monthly(find_tally_idx('new_routine_aware_late_new')) = sum(routine_dx_vec & sy_status==2 & new_patient==1);
+sy_tally_monthly(find_tally_idx('new_routine_aware_late_est')) = sum(routine_dx_vec & sy_status==2 & new_patient==0);
+sy_tally_monthly(find_tally_idx('new_routine_aware_early_dp_new')) = sum(routine_dx_vec & sy_status==1 & doxypep==1 & new_patient==1);
+sy_tally_monthly(find_tally_idx('new_routine_aware_early_dp_est')) = sum(routine_dx_vec & sy_status==1 & doxypep==1 & new_patient==0);
+
+% Rev2026 (hiv_dx_monthly; hiv_shellMod.m 2.3 skips the yearly awareness step): HIV and syphilis are tested together.
+% Every syphilis test this month (routine screen, outreach program, DoxyPEP initiation, symptom-driven visit) also tests
+% HIV, so men with undiagnosed HIV who were tested are diagnosed. Men not tested can be diagnosed through HIV symptoms
+% with the monthly probability of their stage (hiv_dx.p_sym, 0 in the base case) and are then tested for syphilis.
+% HIV tests for the cost:
+% men screened without diagnosed HIV who are not on PrEP (PrEP visits include HIV tests).
+hiv_dx_vec = false(size(alive));
+if hiv_dx_monthly
+    hiv_undx = alive==1 & hiv_status~=0 & hiv_aware==0;
+    hiv_tested = screened | prog_screened | dp_tested | sym_dx;
+    p_hiv_sym = zeros(size(alive));
+    for hiv_stage = 1:3
+        p_hiv_sym(hiv_status==hiv_stage) = hiv_dx.p_sym(hiv_stage);
+    end
+    hiv_by_sym = hiv_undx & ~hiv_tested & (rand(size(alive)) < p_hiv_sym);
+    sy_at_hiv_vec = hiv_by_sym & sy_status~=0 & sy_aware==0;
+    state_matrix(sy_at_hiv_vec, StateMatCols.sy_aware) = 1;
     sy_aware = state_matrix(:, StateMatCols.sy_aware);
+    hiv_dx_vec = hiv_undx & (hiv_tested | hiv_by_sym);
+    state_matrix(hiv_dx_vec, StateMatCols.hiv_aware) = 1;
+
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_screen')) = sum(hiv_undx & screened);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_prog')) = sum(hiv_undx & prog_screened);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_dp')) = sum(hiv_undx & dp_tested & ~prog_screened);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_sysym')) = sum(hiv_undx & sym_dx);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_sym')) = sum(hiv_by_sym);
+    sy_tally_monthly(find_tally_idx('new_early_sy_aware_byhiv')) = sum(sy_at_hiv_vec & sy_status==1);
+    sy_tally_monthly(find_tally_idx('new_late_sy_aware_byhiv')) = sum(sy_at_hiv_vec & sy_status==2);
+    sy_tally_monthly(find_tally_idx('new_hiv_test_routine')) = sum(screened & hiv_aware==0 & prep_now==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_test_prog')) = sum(prog_screened & hiv_aware==0 & prep_now==0);
+    clear hiv_undx hiv_tested p_hiv_sym hiv_stage hiv_by_sym sy_at_hiv_vec
 end
 
-% Turn off DoxyPEP for newly diagnosed individuals (including S12 contacts)
+% Turn off DoxyPEP for newly diagnosed individuals
 newly_diagnosed_id = find(sy_aware~=sy_aware_prior_aware_dp & (sy_status==1 | sy_status==2) & alive==1);
 state_matrix(newly_diagnosed_id, StateMatCols.doxypep) = 0;
 
 % Calculate and record new early diagnosis tallies
 new_early_diagnosed_vec = sy_aware~=sy_aware_prior_aware_dp & sy_status==1 & alive==1;
-if exist('sy_early_aware_from_dp_id', 'var') && ~isempty(sy_early_aware_from_dp_id)
-    new_early_diagnosed_vec(sy_early_aware_from_dp_vec) = true;
-end
 sy_tally_monthly = calculateGroupTallies('new_aware_early', new_early_diagnosed_vec, state_matrix, StateMatCols, sy_tally_monthly, false);
 
 % Calculate and record new late diagnosis tallies
 new_late_diagnosed_vec = sy_aware~=sy_aware_prior_aware_dp & sy_status==2 & alive==1;
-if exist('sy_late_aware_from_dp_id', 'var') && ~isempty(sy_late_aware_from_dp_id)
-    new_late_diagnosed_vec(sy_late_aware_from_dp_vec) = true;
-end
 sy_tally_monthly = calculateGroupTallies('new_aware_late', new_late_diagnosed_vec, state_matrix, StateMatCols, sy_tally_monthly, false);
-
-% TO DO: Update sy_12mo from * to 0 for those get sy diagnosed
 
 % Update HIV awareness based on syphilis awareness
 % Assumption: Individuals aware of syphilis should also be aware of HIV if HIV+
@@ -341,6 +441,27 @@ hiv_aware = state_matrix(:, StateMatCols.hiv_aware);
 % Record new HIV awareness from syphilis diagnosis
 sy_tally_monthly(find_tally_idx('new_hiv_aware_sy')) = sum(hiv_aware~=hiv_aware_prior_aware & alive==1);
 
+% Rev2026 (hiv_dx_monthly): all HIV diagnoses this month, in the columns the yearly step fills in Jun2026 (same
+% definitions); PrEP stops at diagnosis
+newly_hiv_dx_id = [];
+if hiv_dx_monthly
+    new_hiv_vec = (hiv_dx_vec | hiv_aware~=hiv_aware_prior_aware) & alive==1;
+    prep_at_dx = state_matrix(:, StateMatCols.prep);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware')) = sum(new_hiv_vec);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_prep')) = sum(new_hiv_vec & prep_at_dx==1);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_noprep')) = sum(new_hiv_vec & prep_at_dx==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_b')) = sum(new_hiv_vec & race==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_h')) = sum(new_hiv_vec & race==1);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_w')) = sum(new_hiv_vec & race==2);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_age39')) = sum(new_hiv_vec & age<=39 & prep_at_dx==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_age64')) = sum(new_hiv_vec & age>=40 & age<=64 & prep_at_dx==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_age65plus')) = sum(new_hiv_vec & age>=65 & prep_at_dx==0);
+    sy_tally_monthly(find_tally_idx('new_hiv_aware_stage3')) = sum(new_hiv_vec & hiv_status==3);
+    state_matrix(new_hiv_vec & prep_at_dx==1, StateMatCols.prep) = 0;
+    newly_hiv_dx_id = find(new_hiv_vec & new_patient==1);
+    clear new_hiv_vec prep_at_dx
+end
+
 %%%%%%%%%%%%% Update new patient status %%%%%%%%%%%%%%%%%%%%%%
 % Update new patient status based on various conditions
 hiv_trt = state_matrix(:, StateMatCols.hiv_trt);
@@ -349,8 +470,9 @@ sy_12mo = state_matrix(:, StateMatCols.sy_12mo);
 newly_sy_diagnosed_id = find(new_early_diagnosed_vec);
 newly_late_diagnosed_id = find(new_late_diagnosed_vec);
 
-% Update patient status: add newly diagnosed (early + late) + S12 contacts to established patients
-state_matrix = updatePatientStatus(state_matrix, StateMatCols, [newly_sy_diagnosed_id; newly_late_diagnosed_id; s12_id]);
+% Update patient status: add newly diagnosed (early + late) to established patients; with hiv_dx_monthly also men
+% newly diagnosed with HIV, as the yearly step does
+state_matrix = updatePatientStatus(state_matrix, StateMatCols, [newly_sy_diagnosed_id; newly_late_diagnosed_id; newly_hiv_dx_id], eic_keep);
 new_patient = state_matrix(:, StateMatCols.new);
 
 %%%%%%%%%%%%%%%%%%%%%%%%% 6. Syphilis infection %%%%%%%%%%%%%%%%%%%%%%%%%
@@ -360,11 +482,6 @@ new_patient = state_matrix(:, StateMatCols.new);
 sy_status_prior_inf = state_matrix(:, StateMatCols.sy_status);
 sm_prior_inf = state_matrix;
 new_sy_infect_tally = 0;
-
-% Prune contact history to keep only last month (used by S12 tracing)
-if config.scenario==12
-    contactHistory('prune_older_than', yearNum, mth);
-end
 
 total_sus_size = 0;
 avg_p_infect_ls = [];
@@ -386,90 +503,14 @@ for demog_group_def = demog_table'
                                 numPartners_mth, sy_foi, ...
                                 sy_risk_ratios);
 
-    % Mixing-aware contact history (Scenario S12): record contacts for infectious individuals this month
-    if config.scenario==12
-        % Identify infectious "infectors" at the start of the month within this demographic group
-        infectious_pool = intersect(demog_group_idx, find(sm_prior_inf(:, StateMatCols.sy_status)==1 & sm_prior_inf(:, StateMatCols.alive)==1));
-        if ~isempty(infectious_pool)
-            % Determine mixing row and partner intensity for this reference group
-            demog_row = find_demog_rows(mixing_table, MixingTblCols, demog_group_def, DemogTblCols, MixingTblCols);
-            partners_mean = max(numPartners_mth(demog_row), 0);
-            % Handle fractional partners via stochastic rounding (works when mean < 1 as relative magnitude)
-            % contacts_n = floor(partners_mean) + (rand < (partners_mean - floor(partners_mean)));
-            % Precompute alive candidate pools for each target group
-            num_groups = size(mixing_matrix, 2);
-            mixing_probs = mixing_matrix(demog_row, :);
-            if any(mixing_probs < 0) || sum(mixing_probs) <= 0
-                mixing_probs = ones(1, num_groups) / num_groups;
-            else
-                mixing_probs = mixing_probs / sum(mixing_probs);
-            end
-            alive_by_group = cell(num_groups,1);
-            for j = 1:num_groups
-                tgt_def = mixing_table(j,:);        
-                pool_idx = find_demog_rows2(state_matrix, StateMatCols, tgt_def', DemogTblCols);
-                if ~isempty(pool_idx)
-                    pool_idx = pool_idx(state_matrix(pool_idx, StateMatCols.alive)==1);
-                end
-                alive_by_group{j} = pool_idx;
-            end
-            % For each infector, sample contacts by mixing probabilities and record pairs
-            for k = 1:length(infectious_pool)
-                inf_id = infectious_pool(k);
-                % stochastic rounding for number of contacts per infector
-                base_c = floor(partners_mean);
-                frac_c = partners_mean - base_c;
-                contacts_n = base_c + (rand < frac_c);
-                if contacts_n <= 0
-                    continue
-                end
-                % sample target groups for each contact, with replacement, using mixing probabilities
-                target_groups = randsample(1:num_groups, contacts_n, true, mixing_probs);
-                selected_contacts = [];
-                for tg = 1:length(target_groups)
-                    g = target_groups(tg);
-                    pool = alive_by_group{g};
-                    if isempty(pool)
-                        continue
-                    end
-                    % exclude self
-                    pool = pool(pool ~= inf_id);
-                    if isempty(pool)
-                        continue
-                    end
-                    sel = randsample(pool, 1, true);
-                    selected_contacts(end+1,1) = sel;
-                end
-                if ~isempty(selected_contacts)
-                    contactHistory('append', repmat(inf_id, numel(selected_contacts), 1), selected_contacts, yearNum, mth);
-                end
-            end
-        end
-    end
-
     % Accumulate infection tallies
     new_sy_infect_tally = new_sy_infect_tally + sy_infct_Tallytmp;
     total_sus_size = total_sus_size + sus_size;
     avg_p_infect_ls = [avg_p_infect_ls, avg_p_infect];
 end
 
-% Note: S12 contact tracing is now processed in section 5 (before tally recording)
-% so that S12 diagnoses are captured in all standard tally breakdowns.
-% Contact RECORDING for S12 still happens above during the infection step.
-
-% Display simulation metrics - delete after calibration
-% disp(strcat('Iteration ', num2str(iters), ', Year ', num2str(yearNum), ', Month ', num2str(mth), ' ---',...
-%     'sus:', num2str(total_sus_size), '---',...
-%     'new early sy:', num2str(new_sy_infect_tally), '---',...
-%     'Avg. P(infect):', num2str(mean(avg_p_infect_ls)), '---',...
-%     'foi:', num2str(sy_foi)))
-
 % Record simulation metrics
 sy_tally_monthly(find_tally_idx('avg_P_infect')) = mean(avg_p_infect_ls);
-
-% Calculate R_t (reproduction number)
-% Formula: (new infections this month / infectious syphilis cases) * average months infectious
-sy_tally_monthly(find_tally_idx('r_t')) = (new_sy_infect_tally / sum(sy_status==1 & alive==1))*avg_early_sy_mth;
 
 % Update syphilis status after infection
 sy_status = state_matrix(:, StateMatCols.sy_status);
@@ -483,6 +524,7 @@ sy_12mo = state_matrix(:, StateMatCols.sy_12mo);
 new_infected_vec = sy_status_prior_inf~=sy_status & alive==1;
 sy_tally_monthly = calculateGroupTallies('new_early_infect', new_infected_vec, state_matrix, StateMatCols, sy_tally_monthly, false);
 sy_tally_monthly(find_tally_idx('new_early_infect_dp')) = sum(new_infected_vec & doxypep==1);
+sy_tally_monthly(find_tally_idx('new_early_infect_prep')) = sum(new_infected_vec & prep==1);
 
 %%%%%%%%%%%%%%%%%%%%%%%% 7. Syphilis progression %%%%%%%%%%%%%%%%%%%%%%%%
 % Process progression from early to late stage syphilis
@@ -536,17 +578,9 @@ sy_tally_monthly(find_tally_idx('avg_early_sy_mth_meth')) = avg_early_sy_mth_met
 sy_tally_monthly(find_tally_idx('avg_early_sy_mth_peh')) = avg_early_sy_mth_peh;
 sy_tally_monthly(find_tally_idx('avg_late_sy_mth')) = avg_late_sy_mth;
 
-% Calculate R_t (reproduction number) - moved here after avg_early_sy_mth calculation
+% Calculate R_t (reproduction number), after this month's avg_early_sy_mth
 % Formula: (new infections this month / infectious syphilis cases) * average months infectious
 sy_tally_monthly(find_tally_idx('r_t')) = (new_sy_infect_tally / sum(sy_status==1 & alive==1))*avg_early_sy_mth;
-% Calculate average duration of late stage syphilis
-avg_late_sy_mth = mean(sy_infct_mth(sy_status_prior_recovery==2 & sy_status_prior_inf==0 & alive==1));
-
-% Record duration metrics
-sy_tally_monthly(find_tally_idx('avg_early_sy_mth')) = avg_early_sy_mth;
-sy_tally_monthly(find_tally_idx('avg_early_sy_mth_meth')) = avg_early_sy_mth_meth;
-sy_tally_monthly(find_tally_idx('avg_early_sy_mth_peh')) = avg_early_sy_mth_peh;
-sy_tally_monthly(find_tally_idx('avg_late_sy_mth')) = avg_late_sy_mth;
 
 %%%%%%%%%%%%%%%%%%%%% 9. Update post-treatment monitoring %%%%%%%%%%%%%%%%%%%%%%%%%%
 % Add one month to sy_12mo for eligible individuals
@@ -560,16 +594,9 @@ sy_12mo = state_matrix(:, StateMatCols.sy_12mo);
 
 % Update patient status after sy_12mo reset
 % Individuals who completed monitoring may become new patients if no other services
-state_matrix = updatePatientStatus(state_matrix, StateMatCols);
+state_matrix = updatePatientStatus(state_matrix, StateMatCols, [], eic_keep);
 
-% %%%%%%%%%%%%%%%%%%%%%%%% 10. Monthly natural death %%%%%%%%%%%%%%%%%%%%%%%%
-% % Note: HIV-related deaths are handled in yearly cycle
-% % Natural death simulation is currently disabled
-% alive_prior_death = state_matrix(:, StateMatCols.alive);
-% [state_matrix, deathtallytmp] = sy_transition('alive', deathNatural_transition_path, ...
-%                                                state_matrix, StateMatCols);
-% 
-% Update alive status after natural death
+% Refresh state vectors for the end-of-month tallies (deaths are applied in the yearly HIV step)
 alive = state_matrix(:, StateMatCols.alive);
 sy_status = state_matrix(:, StateMatCols.sy_status);
 sy_aware = state_matrix(:, StateMatCols.sy_aware);
@@ -591,243 +618,15 @@ sy_tally_monthly(find_tally_idx('sy_aware_early')) = sum(sy_status==1 & sy_aware
 sy_tally_monthly(find_tally_idx('sy_aware_late')) = sum(sy_status==2 & sy_aware==1 & alive==1);
 sy_tally_monthly(find_tally_idx('new_patients')) = sum(alive==1 & new_patient==1);
 sy_tally_monthly(find_tally_idx('est_patients')) = sum(alive==1 & new_patient==0);
+% Routine screening population (not on DoxyPEP; DoxyPEP users are tested in DoxyPEP care), by care
+% status, and its PEH part (PEH have half the diagnosis probability, so half the screening visits)
+routine_pool_vec = alive==1 & doxypep==0;
+sy_tally_monthly(find_tally_idx('routine_pool_new')) = sum(routine_pool_vec & new_patient==1);
+sy_tally_monthly(find_tally_idx('routine_pool_est')) = sum(routine_pool_vec & new_patient==0);
+sy_tally_monthly(find_tally_idx('routine_pool_peh_new')) = sum(routine_pool_vec & peh==1 & new_patient==1);
+sy_tally_monthly(find_tally_idx('routine_pool_peh_est')) = sum(routine_pool_vec & peh==1 & new_patient==0);
 
 %%%%%%%%%%%%%%%%% Helper functions %%%%%%%%%%%%%%%
-% Helper function to calculate demographic group tallies
-function sy_tally_monthly = calculateGroupTallies(tallyPrefix, condition, state_matrix, StateMatCols, sy_tally_monthly, debug)
-    % Extract key state variables once
-    alive = state_matrix(:, StateMatCols.alive);
-    hiv_aware = state_matrix(:, StateMatCols.hiv_aware);
-    peh = state_matrix(:, StateMatCols.peh);
-    meth = state_matrix(:, StateMatCols.meth);
-    race = state_matrix(:, StateMatCols.race);
-    age = state_matrix(:, StateMatCols.age);
-    new_patient = state_matrix(:, StateMatCols.new);
-    
-    % Pre-calculate common conditions
-    alive_condition = condition & (alive == 1);
-    pwh_condition = alive_condition & (hiv_aware == 1);
-    
-    % Define demographic groups and their corresponding conditions
-    demographic_conditions = {
-        '_total', alive_condition;
-        '_pwh', pwh_condition;
-        '_peh', alive_condition & (peh == 1);
-        '_meth', alive_condition & (meth == 1);
-        '_b', alive_condition & (race == 0);
-        '_h', alive_condition & (race == 1);
-        '_w', alive_condition & (race == 2);
-        '_age1', alive_condition & (age >= 15) & (age <= 24);
-        '_age2', alive_condition & (age >= 25) & (age <= 29);
-        '_age3', alive_condition & (age >= 30) & (age <= 34);
-        '_age4', alive_condition & (age >= 35) & (age <= 44);
-        '_age5', alive_condition & (age >= 45);
-        '_new', alive_condition & (new_patient == 1);
-        '_est', alive_condition & (new_patient == 0);
-        '_b_age1', alive_condition & (race == 0) & (age >= 15) & (age <= 24);
-        '_b_age2', alive_condition & (race == 0) & (age >= 25) & (age <= 29);
-        '_b_age3', alive_condition & (race == 0) & (age >= 30) & (age <= 34);
-        '_b_age4', alive_condition & (race == 0) & (age >= 35) & (age <= 44);
-        '_b_age5', alive_condition & (race == 0) & (age >= 45);
-        '_h_age1', alive_condition & (race == 1) & (age >= 15) & (age <= 24);
-        '_h_age2', alive_condition & (race == 1) & (age >= 25) & (age <= 29);
-        '_h_age3', alive_condition & (race == 1) & (age >= 30) & (age <= 34);
-        '_h_age4', alive_condition & (race == 1) & (age >= 35) & (age <= 44);
-        '_h_age5', alive_condition & (race == 1) & (age >= 45);
-        '_w_age1', alive_condition & (race == 2) & (age >= 15) & (age <= 24);
-        '_w_age2', alive_condition & (race == 2) & (age >= 25) & (age <= 29);
-        '_w_age3', alive_condition & (race == 2) & (age >= 30) & (age <= 34);
-        '_w_age4', alive_condition & (race == 2) & (age >= 35) & (age <= 44);
-        '_w_age5', alive_condition & (race == 2) & (age >= 45);
-    };
-    
-    % Calculate all tallies in one vectorized operation
-    for i = 1:size(demographic_conditions, 1)
-        try
-            idx = find_tally_idx([tallyPrefix demographic_conditions{i,1}]);
-            if ~isempty(idx)
-                sy_tally_monthly(idx) = sum(demographic_conditions{i,2});
-            end
-        catch
-            continue;
-        end
-    end
-    
-    % Display debug information if enabled
-    if nargin > 5 && debug
-        fprintf('\n=== %s Tallies ===\n', tallyPrefix);
-        for i = 1:size(demographic_conditions, 1)
-            try
-                idx = find_tally_idx([tallyPrefix demographic_conditions{i,1}]);
-                if ~isempty(idx)
-                    fprintf('%s: %d\n', demographic_conditions{i,1}, sy_tally_monthly(idx));
-                end
-            catch
-                continue;
-            end
-        end
-        fprintf('================\n\n');
-    end
-end
-
-% Helper function to process S12 contact tracing
-% SUMMARY: Traces last month's recorded contacts of newly diagnosed index cases and diagnoses infected contacts.
-% Returns s12_id so the caller can include traced contacts in standard tallies and patient status updates.
-function [state_matrix, sy_tally_monthly, s12_id] = processS12ContactTracing(state_matrix, StateMatCols, sy_tally_monthly, ...
-    sy_aware, sy_aware_prior_aware, alive, sy_status, config, yearNum, mth)
-
-    s12_id = [];  % Initialize for early return paths
-
-    % Only run under S12 and from the intervention start year onward
-    if ~(config.scenario==12 && yearNum >= config.interventionStart_yr)
-        return
-    end
-
-    % Identify newly diagnosed index cases this month
-    new_aware_mask = sy_aware ~= sy_aware_prior_aware & (alive == 1);
-    newly_diagnosed = find(new_aware_mask);
-
-    if isempty(newly_diagnosed)
-        sy_tally_monthly(find_tally_idx('s12_traced')) = 0;
-        sy_tally_monthly(find_tally_idx('s12_aware')) = 0;
-        return
-    end
-
-    % Determine previous month (year, month)
-    [prevYr, prevMth] = prevMonth(yearNum, mth);
-
-    % Fetch last month's contacts for these infectors and mark as traced
-    contacts_to_trace = contactHistory('fetch_prev_for_infectors', prevYr, prevMth, newly_diagnosed);
-
-    % Remove duplicates (first come, first served across multiple index cases)
-    contacts_to_trace = unique(contacts_to_trace);
-
-    % Diagnose infected but unaware traced contacts
-    unaware_infected = find((sy_status==1 | sy_status==2) & sy_aware==0 & alive==1);
-    s12_id = intersect(contacts_to_trace, unaware_infected);
-    state_matrix(s12_id, StateMatCols.sy_aware) = 1;
-
-    % Record S12-specific tallies
-    sy_tally_monthly(find_tally_idx('s12_traced')) = length(contacts_to_trace);
-    sy_tally_monthly(find_tally_idx('s12_aware')) = length(s12_id);
-end
-
-% Persistent contact history manager
-% Modes:
-%  - 'append', infector_ids, contact_ids, yearNum, month
-%  - 'fetch_prev_for_infectors', prevYear, prevMonth, infector_ids -> contact_ids (and mark as traced)
-%  - 'prune_older_than', yearNum, month  % keep only previous month relative to (yearNum, month)
-function out = contactHistory(mode, varargin)
-    persistent ch
-    if isempty(ch)
-        ch = struct('infector', [], 'contact', [], 'year', [], 'month', [], 'traced', []);
-    end
-    switch mode
-        case 'append'
-            inf = varargin{1}; ct = varargin{2}; yr = varargin{3}; mo = varargin{4};
-            ch.infector = [ch.infector; inf(:)];
-            ch.contact  = [ch.contact;  ct(:)];
-            ch.year     = [ch.year;     repmat(yr, numel(ct), 1)];
-            ch.month    = [ch.month;    repmat(mo, numel(ct), 1)];
-            ch.traced   = [ch.traced;   zeros(numel(ct), 1)];
-            out = [];
-        case 'fetch_prev_for_infectors'
-            py = varargin{1}; pm = varargin{2}; infectors = varargin{3};
-            mask = (ch.year==py) & (ch.month==pm) & (ch.traced==0) & ismember(ch.infector, infectors);
-            out = ch.contact(mask);
-            ch.traced(mask) = 1;
-        case 'prune_older_than'
-            yr = varargin{1}; mo = varargin{2};
-            [py, pm] = prevMonth(yr, mo);
-            keep = (ch.year==py) & (ch.month==pm);
-            fields = fieldnames(ch);
-            for i = 1:numel(fields)
-                ch.(fields{i}) = ch.(fields{i})(keep);
-            end
-            out = [];
-        otherwise
-            out = [];
-    end
-end
-
-% Return previous (year, month)
-function [py, pm] = prevMonth(yr, mo)
-    if mo == 1
-        py = yr - 1; pm = 12;
-    else
-        py = yr; pm = mo - 1;
-    end
-end
-
-% Patient Status Definition:
-% - Established Patients (new=0): Currently receiving any of:
-%   * HIV treatment (hiv_trt=1)
-%   * PrEP (prep=1)
-%   * DoxyPEP (doxypep=1)
-%   * Within 12-month post-syphilis treatment monitoring period (sy_12mo > 0)
-% - New Patients (new=1): Not receiving any of the above services
-% Note: Patient status is updated after all service changes in each time step
-% Create a function to update patient status
-function state_matrix = updatePatientStatus(state_matrix, StateMatCols, include_ids)
-    % Logic:
-    % 1. KEEP: People who already have new=0 (already in care system)
-    % 2. ADD: People who newly start any care service (HIV treatment, PrEP, doxyPEP, recent syphilis)
-    % 3. REMOVE: HIV+ people not on HIV treatment
-    % 4. REMOVE: Syphilis infected people with infections >12 months
-    % 5. ADD: Any additional established patients if provided
-    
-    % Extract state variables
-    alive = state_matrix(:, StateMatCols.alive);
-    hiv_status = state_matrix(:, StateMatCols.hiv_status);
-    hiv_trt = state_matrix(:, StateMatCols.hiv_trt);
-    prep = state_matrix(:, StateMatCols.prep);
-    doxypep = state_matrix(:, StateMatCols.doxypep);
-    sy_status = state_matrix(:, StateMatCols.sy_status);
-    sy_infct_mth = state_matrix(:, StateMatCols.sy_infct_mth);
-    sy_12mo = state_matrix(:, StateMatCols.sy_12mo);
-    new = state_matrix(:, StateMatCols.new);
-    
-    % Initialize established patients list
-    established_id = [];
-    
-    % 1. KEEP: People who already have new=0 (already in care system)
-    already_in_care = find(alive==1 & new==0);
-    established_id = [established_id; already_in_care];
-    
-    % 2. ADD: People who newly start any care service
-    % (HIV treatment, PrEP, doxyPEP, recent syphilis diagnosis)
-    newly_starting_care = find(alive==1 & (hiv_trt==1 | prep==1 | doxypep==1 | sy_12mo>0));
-    established_id = [established_id; newly_starting_care];
-    
-    % 3. REMOVE: HIV+ people not on HIV treatment
-    hiv_pos_no_treatment = find(alive==1 & hiv_status~=0 & hiv_trt==0);
-    % Remove these from established list
-    established_id = setdiff(established_id, hiv_pos_no_treatment);
-    
-    % 4. REMOVE: Syphilis infected people with infections >12 months who are NOT in active care
-    % Only remove from established if they are not on HIV treatment, PrEP, or DoxyPEP
-    % This allows patients engaged in care to remain established even with late syphilis
-    sy_longterm_infected = find(alive==1 & sy_status~=0 & sy_infct_mth>12 & hiv_trt==0 & prep==0 & doxypep==0);
-    % Remove these from established list
-    established_id = setdiff(established_id, sy_longterm_infected);
-    
-    % 5. ADD: Any additional established patients if provided
-    if nargin > 2 && ~isempty(include_ids)
-        established_id = [established_id; include_ids];
-    end
-    
-    % Remove duplicates
-    established_id = unique(established_id);
-    
-    % Mark established patients as 0 (not new)
-    state_matrix(established_id, StateMatCols.new) = 0;
-    
-    % Mark all other alive patients as new (1)
-    new_id = find(alive==1);
-    new_id = setdiff(new_id, established_id);
-    state_matrix(new_id, StateMatCols.new) = 1;
-end
-
 % Helper function to get static state vectors
 function [alive, hiv_status, race, age, peh, meth] = getStaticStateVectors(state_matrix, StateMatCols)
     alive = state_matrix(:, StateMatCols.alive);

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { --ink: #1f2328; --muted: #57606a; --line: #d0d7de; --bg: #ffffff; --panel: #f6f8fa; --accent: #0969da;
+          --warn: #cf222e; --ok: #1a7f37; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont,
+         "Segoe UI", Helvetica, Arial, sans-serif; }
+  header { padding: 14px 16px 6px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0; max-width: 1100px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; position: sticky; top: 0;
+         background: var(--bg); border-bottom: 1px solid var(--line); z-index: 5; }
+  button, select { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px;
+                   background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .sel { margin-left: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sel b { color: var(--ink); }
+  .figsec { padding: 10px 16px 4px; }
+  .figsec h2 { font-size: 15px; margin: 6px 0; }
+  .figsec .wrap { overflow-x: auto; }
+  svg.fig { display: block; background: #fff; box-shadow: 0 0 0 1px var(--line); user-select: none; touch-action: none; }
+  .lab { cursor: grab; }
+  .lab.dragging { cursor: grabbing; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 8px 16px 24px; }
+  @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  h3 { font-size: 15px; margin: 8px 0 6px; }
+  textarea { width: 100%; height: 340px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+             border: 1px solid var(--line); border-radius: 6px; padding: 8px; color: var(--ink); background: var(--panel); }
+  #warn { margin: 0; padding-left: 18px; max-height: 340px; overflow: auto; }
+  #warn li { margin: 2px 0; }
+  #warn .bad { color: var(--warn); }
+  #warn .note { color: var(--muted); }
+  .okmsg { color: var(--ok); }
+  .help { color: var(--muted); font-size: 13px; }
+  kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: var(--panel); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="h1"></h1>
+  <p class="sub">Drag a label to move it; its line follows. Click a label, then use the arrow keys to nudge it
+  (<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 0.5 pt, with <kbd>Shift</kbd> 2 pt, with <kbd>Alt</kbd> 0.1 pt).
+  The block under the figures updates as you go: copy it and paste it to Claude, or paste it <span id="where"></span>.
+  The figures are the notebook's own drawing; the labels are redrawn here with the same box sizes, at the printed size
+  (1 pt = 1/72 in). Figure numbers are those of the comment page.</p>
+</header>
+<div class="bar">
+  <label>Zoom <select id="zoom">
+    <option value="fit" selected>Fit width</option><option value="1.5">150%</option><option value="2">200%</option>
+    <option value="2.5">250%</option><option value="3">300%</option></select></label>
+  <button id="undo" title="Undo the last move (Ctrl/Cmd+Z)">Undo</button>
+  <button id="resetSel">Reset selected</button>
+  <button id="resetAll">Reset all</button>
+  <label><input type="checkbox" id="showWarn" checked> Mark problems</label>
+  <button id="copy" class="primary">Copy positions</button>
+  <span class="sel" id="selInfo">No label selected</span>
+</div>
+<div id="figs"></div>
+<div class="cols">
+  <div>
+    <h3 id="outTitle"></h3>
+    <textarea id="out" spellcheck="false" wrap="off"></textarea>
+    <p class="help">To start from other positions, paste a block of this form here and press
+    <button id="load">Load from text</button> <span id="loadMsg"></span></p>
+  </div>
+  <div>
+    <h3>Checks</h3>
+    <ul id="warn"></ul>
+    <p class="help">Red: a label overlaps another label, covers a point or a whisker, or sticks out of its plot.
+    Grey: a line passes behind another label. The checks use the box sizes measured from the notebook's drawing.</p>
+  </div>
+</div>
+<script>
+const GEOS = __GEOS__;
+const CONFIG = __CONFIG__;   // title, heading, headnote, where, store, blocks: [{var, note, figs: [figure keys]}]
+const NS = "http://www.w3.org/2000/svg";
+const STORE = CONFIG.store;
+const nested = b => b.nest !== undefined ? b.nest : b.figs.length > 1;    // one level per figure when several
+document.title = CONFIG.title;
+document.getElementById("h1").innerHTML =
+  `${CONFIG.heading} <span style="font-weight:400;color:var(--muted)">${CONFIG.headnote}</span>`;
+document.getElementById("where").innerHTML = CONFIG.where;
+document.getElementById("outTitle").textContent =
+  CONFIG.blocks.map(b => b.var).join(" and ") + " (paste to Claude, or into the notebook" + (CONFIG.blocks.length > 1 ? "s" : "") + ")";
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// one SVG per figure: the notebook's drawing without labels underneath, then the lines, the boxes, and the points and
+// whiskers on top (as in the notebook, where they sit over the labels)
+const svgs = [], labs = [];
+GEOS.forEach((G, f) => {
+  const sec = document.createElement("section"); sec.className = "figsec";
+  sec.innerHTML = `<h2>Fig ${G.page} (${G.caption})</h2><div class="wrap"></div>`;
+  document.getElementById("figs").appendChild(sec);
+  const svg = el("svg", {class: "fig", viewBox: `0 0 ${G.W} ${G.H}`}, sec.querySelector(".wrap"));
+  svgs.push(svg);
+  el("image", {href: G.bg, x: 0, y: 0, width: G.W, height: G.H}, svg);
+  G.gLines = el("g", {}, svg); G.gBoxes = el("g", {}, svg);
+  const gTop = el("g", {"pointer-events": "none"}, svg);
+  G.gMarks = el("g", {"pointer-events": "none"}, svg);
+  for (const L of G.labels) {        // whiskers and point, over the labels
+    const [wl, wr, wt, wb] = L.whisk, [x, y] = L.dot, c = L.point;
+    const line = (x1, y1, x2, y2) => el("line", {x1, y1, x2, y2, stroke: c, "stroke-width": 0.6}, gTop);
+    line(wl, y, wr, y); line(x, wt, x, wb);
+    line(wl, y - 1.3, wl, y + 1.3); line(wr, y - 1.3, wr, y + 1.3); line(x - 1.3, wt, x + 1.3, wt); line(x - 1.3, wb, x + 1.3, wb);
+    if (L.marker === "D") {           // matplotlib "D": a square of side ms (+0.4 here, as drawn) turned 45 degrees
+      const h = (G.ms + 0.4) / Math.SQRT2;
+      el("polygon", {points: `${x},${y - h} ${x + h},${y} ${x},${y + h} ${x - h},${y}`, fill: c, "fill-opacity": 0.6}, gTop);
+    } else el("circle", {cx: x, cy: y, r: G.ms / 2, fill: c, "fill-opacity": 0.6}, gTop);
+  }
+  G.labels.forEach(L => {
+    const w = L.box[2] - L.box[0], h = L.box[3] - L.box[1];
+    const pad = (w - (L.text_x[1] - L.text_x[0])) / 2;
+    labs.push({f, G, panel: L.panel, key: L.key, text: L.text || L.key, order: L.order, dot: L.dot, whisk: L.whisk, fill: L.fill,
+               color: L.color, fs: L.fs, w, h, pad, orig: L.off.slice(), off: L.off.slice(), cx: 0, cy: 0});
+  });
+});
+const ORIG_SIG = JSON.stringify(labs.map(l => [l.G.key, l.panel, l.key, l.orig]));
+const byPanel = (f, p) => labs.filter(l => l.f === f && l.panel === p).sort((a, b) => a.order - b.order);
+
+function centreFromOff(l, off) {
+  const [dx, dy, mode] = off;
+  const cx = mode === "center" ? dx : (dx >= 0 ? dx + l.w / 2 - l.pad : dx - l.w / 2 + l.pad);
+  return [cx, -dy];
+}
+const r1 = v => Math.round(v * 10) / 10 || 0;
+function offFromCentre(l) {
+  const tl = r1(l.cx - l.w / 2 + l.pad), tr = r1(l.cx + l.w / 2 - l.pad), dy = r1(-l.cy);
+  if (tl >= 0) return [tl, dy];
+  if (tr <= 0) return [tr, dy];
+  return [r1(l.cx), dy, "center"];
+}
+function setOff(l, off) { l.off = off.slice(); [l.cx, l.cy] = centreFromOff(l, off); }
+
+for (const l of labs) {
+  setOff(l, l.orig);
+  l.line = el("line", {stroke: l.fill, "stroke-width": l.G.leader_lw}, l.G.gLines);
+  l.g = el("g", {class: "lab", tabindex: 0}, l.G.gBoxes);
+  l.rect = el("rect", {width: l.w, height: l.h, fill: l.fill}, l.g);
+  l.txt = el("text", {"font-family": "Arial, Helvetica, sans-serif", "font-size": l.fs, fill: l.color,
+                       "text-anchor": "middle", "dominant-baseline": "central"}, l.g);
+  l.txt.textContent = l.text;
+  l.mark = el("rect", {width: l.w + 1.6, height: l.h + 1.6, fill: "none", "stroke-width": 0.8}, l.G.gMarks);
+}
+
+function boxOf(l) {
+  const x = l.dot[0] + l.cx, y = l.dot[1] + l.cy;
+  return [x - l.w / 2, y - l.h / 2, x + l.w / 2, y + l.h / 2];
+}
+function draw(l) {
+  const [x0, y0] = boxOf(l), cx = l.dot[0] + l.cx, cy = l.dot[1] + l.cy;
+  l.rect.setAttribute("x", x0); l.rect.setAttribute("y", y0);
+  l.txt.setAttribute("x", cx); l.txt.setAttribute("y", cy);
+  const vx = l.dot[0] - cx, vy = l.dot[1] - cy, len = Math.hypot(vx, vy) || 1;
+  const s = Math.max(0, len - l.G.shrink) / len;
+  l.line.setAttribute("x1", cx); l.line.setAttribute("y1", cy);
+  l.line.setAttribute("x2", cx + vx * s); l.line.setAttribute("y2", cy + vy * s);
+  l.mark.setAttribute("x", x0 - 0.8); l.mark.setAttribute("y", y0 - 0.8);
+}
+
+// ---- checks --------------------------------------------------------------------------------------------------
+const ovl = (a, b, m = 0.2) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > m && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > m;
+function segRect(p, q, R) {        // does segment pq pass through rectangle R (Liang-Barsky)
+  let t0 = 0, t1 = 1; const dx = q[0] - p[0], dy = q[1] - p[1];
+  for (const [P, Q] of [[-dx, p[0] - R[0]], [dx, R[2] - p[0]], [-dy, p[1] - R[1]], [dy, R[3] - p[1]]]) {
+    if (P === 0) { if (Q < 0) return false; continue; }
+    const t = Q / P;
+    if (P < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return t1 - t0 > 1e-6;
+}
+const ptRect = (p, R, r) => Math.max(R[0] - p[0], 0, p[0] - R[2]) ** 2 + Math.max(R[1] - p[1], 0, p[1] - R[3]) ** 2 < r * r;
+function check() {
+  const out = [], badSet = new Set();
+  GEOS.forEach((G, f) => {
+    const r = G.ms / 2, tag = `Fig ${G.page}`;
+    for (const P of Object.keys(G.plots)) {
+      const L = byPanel(f, P), plot = G.plots[P];
+      L.forEach((a, i) => {
+        const A = boxOf(a);
+        if (A[0] < plot[0] || A[2] > plot[2] || A[1] < plot[1] || A[3] > plot[3]) {
+          out.push(["bad", `${tag} ${P}: "${a.key}" sticks out of the plot`]); badSet.add(a);
+        }
+        for (const b of L.slice(i + 1)) if (ovl(A, boxOf(b))) {
+          out.push(["bad", `${tag} ${P}: "${a.key}" overlaps "${b.key}"`]); badSet.add(a); badSet.add(b);
+        }
+        for (const b of L) {
+          if (ptRect(b.dot, A, r)) { out.push(["bad", `${tag} ${P}: "${a.key}" covers the point of "${b.key}"`]); badSet.add(a); }
+          const [wl, wr, wt, wb] = b.whisk;
+          if (segRect([wl, b.dot[1]], [wr, b.dot[1]], A) || segRect([b.dot[0], wt], [b.dot[0], wb], A)) {
+            if (!ptRect(b.dot, A, r)) { out.push(["bad", `${tag} ${P}: "${a.key}" covers a whisker of "${b.key}"`]); badSet.add(a); }
+          }
+          if (b !== a && segRect([a.dot[0] + a.cx, a.dot[1] + a.cy], a.dot, boxOf(b)))
+            out.push(["note", `${tag} ${P}: the line of "${a.key}" passes behind "${b.key}"`]);
+        }
+      });
+    }
+  });
+  const show = document.getElementById("showWarn").checked;
+  for (const l of labs) l.mark.setAttribute("stroke", show && badSet.has(l) ? "#cf222e" : "none");
+  const ul = document.getElementById("warn");
+  ul.innerHTML = "";
+  if (!out.length) { const li = document.createElement("li"); li.className = "okmsg"; li.textContent = "No problems found."; ul.appendChild(li); }
+  out.sort((x, y) => (x[0] === "bad" ? 0 : 1) - (y[0] === "bad" ? 0 : 1));
+  for (const [k, m] of out) { const li = document.createElement("li"); li.className = k; li.textContent = m; ul.appendChild(li); }
+}
+
+// ---- output --------------------------------------------------------------------------------------------------
+const num = v => (Number.isInteger(v) ? String(v) : v.toFixed(1)).replace(/^-0(\.0)?$/, "0");
+function entry(l) {
+  const o = l.off;
+  return `"${l.key}": (${num(o[0])}, ${num(o[1])}${o[2] ? ', "center"' : ""})`;
+}
+function block() {        // one block per CONFIG.blocks entry: figure (if several), plot, then entries
+  const out = [];
+  for (const b of CONFIG.blocks) {
+    const lines = [`${b.var} = {` + (b.note ? `   # ${b.note}` : "")], nest = nested(b), ind = nest ? "        " : "    ";
+    for (const k of b.figs) {
+      const f = GEOS.findIndex(G => G.key === k), G = GEOS[f];
+      if (nest) lines.push(`    ${G.pykey}: {   # page Fig ${G.page}`);
+      for (const P of Object.keys(G.plots)) {
+        lines.push(`${ind}"${P}": {   # ${G.notes[P]}`);
+        let cur = ind + "    ";
+        for (const l of byPanel(f, P)) {
+          const e = entry(l) + ",";
+          if (cur.trim() && (cur + " " + e).length > 118) { lines.push(cur.replace(/\s+$/, "")); cur = ind + "    "; }
+          cur += (cur.trim() ? " " : "") + e;
+        }
+        lines.push(cur.replace(/\s+$/, ""));
+        lines.push(`${ind}},`);
+      }
+      if (nest) lines.push("    },");
+    }
+    lines.push("}");
+    out.push(lines.join("\n"));
+  }
+  return out.join("\n\n");
+}
+let sel = null;
+function refresh(save = true) {
+  labs.forEach(draw);
+  check();
+  document.getElementById("out").value = block();
+  const s = document.getElementById("selInfo");
+  if (sel) {
+    const o = sel.off, moved = JSON.stringify(o) !== JSON.stringify(sel.orig);
+    s.innerHTML = `<b>Fig ${sel.G.page} ${sel.panel}: ${sel.key}</b> &nbsp;(${num(o[0])}, ${num(o[1])}${o[2] ? ', "center"' : ""})` +
+                  (moved ? ` &nbsp;was (${sel.orig.map(v => typeof v === "number" ? num(v) : '"' + v + '"').join(", ")})` : "");
+  } else s.textContent = "No label selected";
+  for (const l of labs) l.rect.setAttribute("stroke", l === sel ? "#0969da" : "none"), l.rect.setAttribute("stroke-width", 0.8);
+  if (save) try { localStorage.setItem(STORE, JSON.stringify({orig: ORIG_SIG, off: labs.map(l => [l.G.key, l.panel, l.key, l.off])})); } catch (e) {}
+}
+
+// ---- interaction ---------------------------------------------------------------------------------------------
+const undo = [];
+const snapshot = () => labs.map(l => l.off.slice());
+function pushUndo() { undo.push(snapshot()); if (undo.length > 200) undo.shift(); }
+function svgPt(svg, ev) { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+let drag = null;
+for (const l of labs) {
+  const svg = svgs[l.f];
+  l.g.addEventListener("pointerdown", ev => {
+    ev.preventDefault(); sel = l; pushUndo();
+    const p = svgPt(svg, ev);
+    drag = {l, x: p.x, y: p.y, cx: l.cx, cy: l.cy, moved: false};
+    l.g.setPointerCapture(ev.pointerId); l.g.classList.add("dragging");
+    l.G.gBoxes.appendChild(l.g);           // on top while it moves
+    refresh(false);
+  });
+  l.g.addEventListener("pointermove", ev => {
+    if (!drag || drag.l !== l) return;
+    const p = svgPt(svg, ev);
+    l.cx = drag.cx + p.x - drag.x; l.cy = drag.cy + p.y - drag.y; drag.moved = true;
+    l.off = offFromCentre(l);
+    refresh(false);
+  });
+  const end = () => {
+    if (!drag || drag.l !== l) return;
+    if (!drag.moved) undo.pop();
+    setOff(l, offFromCentre(l));       // snap to the 0.1 pt grid of the output
+    l.g.classList.remove("dragging"); drag = null; refresh();
+  };
+  l.g.addEventListener("pointerup", end); l.g.addEventListener("pointercancel", end);
+}
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "TEXTAREA") return;
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); doUndo(); return; }
+  if (!sel) return;
+  const step = ev.shiftKey ? 2 : ev.altKey ? 0.1 : 0.5;
+  const d = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[ev.key];
+  if (!d) { if (ev.key === "Escape") { sel = null; refresh(false); } return; }
+  ev.preventDefault(); pushUndo();
+  sel.cx += d[0]; sel.cy += d[1]; setOff(sel, offFromCentre(sel)); refresh();
+});
+svgs.forEach(svg => svg.addEventListener("pointerdown", ev => {
+  if (ev.target === svg || ev.target.tagName === "image") { sel = null; refresh(false); }
+}));
+function doUndo() { const s = undo.pop(); if (!s) return; labs.forEach((l, i) => setOff(l, s[i])); refresh(); }
+document.getElementById("undo").onclick = doUndo;
+document.getElementById("resetSel").onclick = () => { if (!sel) return; pushUndo(); setOff(sel, sel.orig); refresh(); };
+document.getElementById("resetAll").onclick = () => { pushUndo(); labs.forEach(l => setOff(l, l.orig)); refresh(); };
+document.getElementById("showWarn").onchange = () => check();
+document.getElementById("copy").onclick = async () => {
+  const t = document.getElementById("out"), b = document.getElementById("copy");
+  try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); }
+  b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy positions"), 1500);
+};
+document.getElementById("load").onclick = () => {      // reads the blocks: block, figure (if nested), plot, entries
+  const txt = document.getElementById("out").value, msg = document.getElementById("loadMsg");
+  const found = {};
+  const start = b => (b && !nested(b) ? b.figs[0] : null);
+  let blk = CONFIG.blocks.length === 1 ? CONFIG.blocks[0] : null, key = start(blk), panel = null;
+  for (const line of txt.split("\n")) {
+    const mb = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*\{/);
+    if (mb) { blk = CONFIG.blocks.find(b => b.var === mb[1]) || null; key = start(blk); panel = null; continue; }
+    const mp = line.match(/^\s*"([A-Z])"\s*:\s*\{/); if (mp) { panel = mp[1]; continue; }
+    const mf = line.match(/^\s*(-?\d*\.\d+|"[^"]+")\s*:\s*\{/);
+    if (mf) { key = mf[1].startsWith('"') ? mf[1].slice(1, -1) : parseFloat(mf[1]).toFixed(3); panel = null; continue; }
+    if (!key || !panel) continue;
+    for (const e of line.matchAll(/"([^"]+)"\s*:\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(,\s*"center")?\s*\)/g))
+      found[key + "|" + panel + "|" + e[1]] = [parseFloat(e[2]), parseFloat(e[3])].concat(e[4] ? ["center"] : []);
+  }
+  const n = Object.keys(found).length;
+  if (!n) { msg.textContent = "No positions found in the text."; return; }
+  pushUndo();
+  let used = 0;
+  for (const l of labs) { const o = found[l.G.key + "|" + l.panel + "|" + l.key]; if (o) { setOff(l, o); used++; } }
+  msg.textContent = `Loaded ${used} of ${labs.length} labels.`;
+  refresh();
+};
+const zoomSel = document.getElementById("zoom");
+function zoom() {
+  const v = zoomSel.value, wrapW = document.getElementById("figs").clientWidth - 32;
+  GEOS.forEach((G, f) => {
+    const px = v === "fit" ? wrapW : G.W * 96 / 72 * parseFloat(v);
+    svgs[f].style.width = px + "px"; svgs[f].style.height = px * G.H / G.W + "px";
+  });
+}
+zoomSel.onchange = zoom; window.addEventListener("resize", zoom);
+try {   // positions from the last visit to this page (this browser only), if the notebook's positions are unchanged
+  const s = JSON.parse(localStorage.getItem(STORE) || "null");
+  if (s && s.orig === ORIG_SIG) for (const [k, p, key, o] of s.off) {
+    const l = labs.find(x => x.G.key === k && x.panel === p && x.key === key); if (l) setOff(l, o);
+  }
+} catch (e) {}
+zoom(); refresh(false);
+</script>
+</body>
+</html>

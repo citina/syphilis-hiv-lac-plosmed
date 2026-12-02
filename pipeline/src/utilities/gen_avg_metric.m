@@ -46,10 +46,6 @@ metric_names = dataStruct.Properties.VariableNames;
 % Calculate mean across all iterations, rounded to 4 decimal places
 AvgTally = round(mean(talllyShelf,3), 4);
 
-% Special handling for average probability of infection metric
-avg_P_infect_idx = find(strcmp('avg_P_infect', metric_names));
-AvgTally(:, avg_P_infect_idx) = round(mean(talllyShelf(:, avg_P_infect_idx, :), 3), 4);
-
 % Convert array to table and save results
 avgtally_tbl = array2table(AvgTally);
 avgtally_tbl.Properties.VariableNames = metric_names;
@@ -174,7 +170,7 @@ if exist(dp_tally_path1, 'file')
     % --- Extract DP-related columns from YearlyMetrics ---
     all_ym_cols   = yearly_tbl.Properties.VariableNames;
     dp_prefix_list = {'new_on_dp', 'new_off_dp', 'on_dp', ...
-                      'new_early_sy_aware_byDP', 'new_late_sy_aware_byDP'};
+                      'new_early_sy_aware_byDP', 'new_late_sy_aware_byDP', 'new_dp_init_sy_pos'};
     dp_existing_cols = {};
     for ci = 1:length(all_ym_cols)
         col = all_ym_cols{ci};
@@ -210,14 +206,3 @@ end
 % save AvgTally.mat resultShelf
 % bootstrap;
 % calibration_graph;
-
-
-
-
-
-
-
-
-
-
-

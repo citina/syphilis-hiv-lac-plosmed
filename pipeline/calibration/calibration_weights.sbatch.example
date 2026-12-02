@@ -1,0 +1,40 @@
+#!/bin/bash
+# Template: the Discovery job script jobs/calib_weights_rev2026c.sbatch of the 2026-11-07 recalibration (rev2026c), with the account
+# replaced by <account>; copy it to jobs/ on the cluster and set the account, partition and paths.
+# Normalization weights for the Rev2026c calibration (appendix Section 3): Rev2026 status quo with the model of
+# 2026-11-07 (monthly HIV diagnosis at syphilis tests, treatment re-offer, no natural death for men with stage 3 HIV),
+# PrEP and HIV at the stage 1-2 best values (SYPHILIS_CALIB, set by calib_chain_rev2026c.sbatch), syphilis at the
+# starting values (intensities 0.086 / 0.081, risk ratios of load_parameters.m, normalization off), 2013-2023,
+# 50 iterations. Then (the chain does it): python3 analysis/calibration/sy_rr_weights.py <runs>/Rev2026cwts_S0_hi --write
+# Submit from <PROJECT_ROOT> with SYPHILIS_CALIB in the environment (--export=ALL).
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_cal_wts
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=27
+#SBATCH --mem=80GB
+#SBATCH --time=3:00:00
+#SBATCH --output=logs/%x-%j.out
+# 27 CPUs -> 25 workers, 2 rounds of 25 iterations
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+PROJECT_ROOT="<PROJECT_ROOT>"
+cd "$PROJECT_ROOT"
+if [[ -z "${SYPHILIS_CALIB:-}" ]]; then
+    echo "Set SYPHILIS_CALIB (stage 1-2 best values)" >&2; exit 2
+fi
+# Explicit, though both are the SY_ShellScript.m defaults: normalization off; no natural death for stage 3 HIV
+export SYPHILIS_RR_NORMALIZE=0 SYPHILIS_NAT_DEATH_STAGE3=0
+export SYPHILIS_SCENARIO=0 SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=50 SYPHILIS_T=11 SYPHILIS_PREFIX=Rev2026cwts
+export SYPHILIS_RESULTS_ROOT="$PROJECT_ROOT/results/calibration/rev2026c/weights_run/results"
+if [[ -e "$SYPHILIS_RESULTS_ROOT/runs/Rev2026cwts_S0_hi" ]]; then
+    echo "Refusing: $SYPHILIS_RESULTS_ROOT/runs/Rev2026cwts_S0_hi exists" >&2; exit 4
+fi
+echo "Job $SLURM_JOB_ID on $(hostname), $(date); SYPHILIS_CALIB=$SYPHILIS_CALIB"
+matlab -batch "addpath(fullfile('$PROJECT_ROOT','pipeline')); setup_project; run(fullfile('$PROJECT_ROOT','pipeline','simulation','SY_ShellScript.m'));"
+echo "Exit $? at $(date)"

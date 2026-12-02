@@ -1,0 +1,53 @@
+#!/bin/bash
+# Staged Latin hypercube calibration (run_calibration_chain.m) in one job. Submit from the repository root:
+#   sbatch --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_UNTIL=stage1_r1 \
+#          pipeline/calibration/calibration_chain.sbatch
+# CALIB_OUT_DIR (required): the calibration's chain folder, results/calibration/<name>/chain (Rev2026:
+#   results/calibration/rev2026/chain); never results/runs/.
+# CALIB_UNTIL (optional): stop after this step of calibration_steps.csv, to check it before the next; submit again
+#   with the next step to continue (finished steps are skipped and rescored). Unset: every step.
+# Finished runs are skipped, so resubmitting the same command resumes (e.g. after the time limit).
+# PYTHON_BIN: a python3 with numpy and pandas for the scoring (the cluster's python modules have neither; e.g.
+#   PYTHON_BIN=$HOME/venvs/syphilis_calib/bin/python).
+# Memory: about 2.4 GB per MATLAB worker (Jun2026 runs peaked at 150 GB with 62 workers); 48 CPUs -> 46 workers.
+# Status: sacct -j <jobid> (squeue may list nothing on the login nodes). Log: logs/<job-name>-<jobid>.out.
+
+#SBATCH --account=<account>
+#SBATCH --partition=<partition>
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=48
+#SBATCH --mem=120G
+#SBATCH --time=12:00:00
+#SBATCH --job-name=syp_calib
+#SBATCH --output=logs/%x-%j.out
+
+if [[ -z "${CALIB_OUT_DIR:-}" ]]; then
+    echo "Set CALIB_OUT_DIR (sbatch --export=ALL,CALIB_OUT_DIR=...)." >&2
+    exit 2
+fi
+PYTHON_BIN=${PYTHON_BIN:-python3}
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+ROOT="$(cd "${SLURM_SUBMIT_DIR:-$(pwd)}" && pwd)"
+if [[ ! -f "$ROOT/pipeline/calibration/run_calibration_chain.m" ]]; then
+    echo "Submit from the repository root (no pipeline/calibration/run_calibration_chain.m in $ROOT)." >&2
+    exit 2
+fi
+cd "$ROOT"
+echo "Job $SLURM_JOB_ID on $(hostname); cpus-per-task $SLURM_CPUS_PER_TASK; root $ROOT; out $CALIB_OUT_DIR; until ${CALIB_UNTIL:-all}"
+
+# Stop early if scoring cannot run: every step needs it before the next starts.
+"$PYTHON_BIN" -c "import numpy, pandas" || { echo "FAIL: $PYTHON_BIN cannot import numpy and pandas"; exit 2; }
+
+OVERRIDES="struct()"
+if [[ -n "${CALIB_UNTIL:-}" ]]; then
+    OVERRIDES="struct('until', '$CALIB_UNTIL')"
+fi
+matlab -batch "addpath(fullfile('$ROOT','pipeline')); setup_project; run_calibration_chain('$CALIB_OUT_DIR', '$PYTHON_BIN', $OVERRIDES)"
+status=$?
+echo "MATLAB exit status: $status at $(date)"
+exit $status

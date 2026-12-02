@@ -6,8 +6,8 @@ function [updated_state_matrix, num_transition] = sy_transition(transition, tran
     % make a copy of the state matrix such that a tally can be made of the number of changes that occur
     state_matrix_copy = state_matrix;
 
-    % Read in transition matrix
-    [state_trans_mat, StateTransCols] = read_table(transition_path);
+    % Read in transition matrix (cached: called every month)
+    [state_trans_mat, StateTransCols] = read_table_cached(transition_path);
     
     % Optional prob multiplier (e.g. for scenario interventions); default 1.0
     if nargin < 5 || isempty(prob_multiplier)

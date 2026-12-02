@@ -1,0 +1,7 @@
+Stage,Housing status,"Diagnoses 2013-2022, No.","Diagnoses 2013 / peak (year) / 2022, No.","Model input, %",Mean of yearly %,"Pooled, %","Lowest year, % (year)","Highest year, % (year)",Odds ratio per year (95% CI),"P, trend","r, diagnoses vs %"
+Early syphilis,Not experiencing homelessness,"25,746","1,545 / 3,183 (2019) / 2,830",96.9,96.9,96.8,95.7 (2019),97.9 (2014),0.92 (0.90 to 0.95),<0.001,-0.62
+Early syphilis,Experiencing homelessness,553,48 / 79 (2018) / 63,92.3,92.3,91.5,83.9 (2020),100.0 (2014),0.88 (0.78 to 0.99),0.028,-0.65
+Early syphilis,All,"26,299","1,593 / 3,258 (2018) / 2,893",,96.8,96.6,95.5 (2019),98.0 (2014),0.92 (0.89 to 0.94),<0.001,-0.66
+Late latent syphilis,Not experiencing homelessness,"5,640",479 / 659 (2016) / 656,54.7,54.7,54.6,45.6 (2021),64.7 (2015),0.97 (0.95 to 0.99),<0.001,-0.10
+Late latent syphilis,Experiencing homelessness,241,27 / 32 (2022) / 32,45.6,45.6,45.6,31.2 (2020),58.8 (2015),0.93 (0.85 to 1.01),0.099,0.01
+Late latent syphilis,All,"5,881",506 / 688 (2022) / 688,,54.3,54.3,45.2 (2021),64.5 (2015),0.97 (0.95 to 0.98),<0.001,-0.14

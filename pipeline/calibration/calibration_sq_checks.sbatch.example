@@ -1,0 +1,87 @@
+#!/bin/bash
+# Template: the Discovery job script jobs/sq_check_rev2026b.sbatch of the 2026-11-06 and 2026-11-07 status quo checks (rev2026b), with the
+# account replaced by <account>; copy it to jobs/ on the cluster and set the account, partition and paths. Run on
+# Discovery with --cpus-per-task=27 --mem=90GB (25 workers, two rounds of 25 iterations; about 70 minutes).
+# Status quo (S0) checks of the rev2026b best set, one variant per job (sbatch sq_check_rev2026b.sbatch <variant>):
+# 2013-2035, 50 iterations, the scenario seeds (as calib_bestset_S0_rev2026b.sbatch). Diagnostics of the status quo
+# decline after 2023 (2026-11-06); not scenario runs.
+#   NoDP    DoxyPEP gives no protection (SYPHILIS_DP_ADH=0); DoxyPEP starts, stops and initiation tests unchanged
+#   FoiPh2  transmission intensity from 2027 = the 2019-2026 value (SYPHILIS_FOI3 = sy_foi_phase2)
+#   FoiSub  intensity from 2027 = the 2019-2026 value x 0.086/0.081 (the submitted model's step-up in 2027)
+#   Foi110  intensity from 2027 = the 2019-2026 value x 1.10
+#   Hiv1    HIV transmission multiplier 1 instead of the calibrated value (larger HIV population)
+#   Refit   intensities and December 2012 pool refitted to early diagnoses 2013-2023 alone (emulator from the joint runs,
+#           other parameters at the best set; 2026-11-07): 2013-2018 0.1359, pool 1,046, 2019-2026 0.1316
+#   Refit14 the same, 2013 not scored: 2013-2018 0.1366, pool 973, 2019-2026 0.1311
+#   Refit1719   early diagnoses 2017-2019 at the data level (pool as Refit, 2019-2026 refitted to 2019-2023):
+#               2013-2018 0.13644, pool 1,046, 2019-2026 0.13120
+#   Refit1719Hi the same, upper end: 2013-2018 0.13672, pool 1,046, 2019-2026 0.13081
+#   HivDeath0   no HIV-related deaths (SYPHILIS_AIDS_DEATH_ALL=0, the submitted model's code path): men with HIV
+#               die of natural causes only, close to LAC's deaths among everyone with diagnosed HIV (2026-11-07)
+#   OneTrt      one treatment chance: no treatment offer at the next screen for men who did not complete
+#               (SYPHILIS_TRT_REOFFER=0)
+#   OrigDeath   deaths as in the original HIV model: no natural death for men with stage 3 HIV, who die only in
+#               the HIV-related step (SYPHILIS_NAT_DEATH_STAGE3=0)
+#   OneTrtOrigDeath  both
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_sq_check
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=52
+#SBATCH --mem=160GB
+#SBATCH --time=3:00:00
+#SBATCH --output=logs/%x-%j.out
+
+VARIANT=$1
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+PROJECT_ROOT="<PROJECT_ROOT>"
+CHAIN=$PROJECT_ROOT/results/calibration/rev2026b/chain
+PY="$HOME/venvs/syphilis_calib/bin/python"
+cd "$PROJECT_ROOT"
+BEST=$("$PY" - "$CHAIN" <<'PYEOF'
+import sys
+from pathlib import Path
+import pandas as pd
+chain = sys.argv[1]
+params = pd.read_csv("input_data/calibration_targets/calibration_param/calibration_parameters.csv")
+names = params.loc[params.calibrate == 1, "name"]
+checks = [pd.read_csv(f).sort_values("rank").iloc[0] for f in sorted(Path(chain).glob("joint*_check50/fit_scores.csv"))]
+best = min(checks, key=lambda r: r["score"])
+print(",".join(f"{n}={best[n]:.10g}" for n in names))
+PYEOF
+) || { echo "No 50-iteration check in $CHAIN" >&2; exit 2; }
+PH2=$(echo "$BEST" | tr ',' '\n' | awk -F= '$1=="sy_foi_phase2"{print $2}')
+CALIB=$BEST
+# rev2026b checks ran with natural death for men with stage 3 HIV (the Rev2026 default from 2026-11-07 is none;
+# OrigDeath and OneTrtOrigDeath set 0)
+export SYPHILIS_NAT_DEATH_STAGE3=${SYPHILIS_NAT_DEATH_STAGE3:-1}
+case "$VARIANT" in
+    NoDP)   export SYPHILIS_DP_ADH=0 ;;
+    FoiPh2) export SYPHILIS_FOI3=$PH2 ;;
+    FoiSub) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH2*0.086/0.081:.10g}')") ;;
+    Foi110) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH2*1.10:.10g}')") ;;
+    Hiv1)   CALIB=$(echo "$BEST" | sed -E 's/hiv_infect_mult=[^,]*/hiv_infect_mult=1/') ;;
+    Refit)  CALIB=$(echo "$BEST" | sed -E 's/sy_foi_phase1=[^,]*/sy_foi_phase1=0.1359/; s/sy_early_pool=[^,]*/sy_early_pool=1046/; s/sy_foi_phase2=[^,]*/sy_foi_phase2=0.1316/') ;;
+    Refit14) CALIB=$(echo "$BEST" | sed -E 's/sy_foi_phase1=[^,]*/sy_foi_phase1=0.1366/; s/sy_early_pool=[^,]*/sy_early_pool=973/; s/sy_foi_phase2=[^,]*/sy_foi_phase2=0.1311/') ;;
+    Refit1719) CALIB=$(echo "$BEST" | sed -E 's/sy_foi_phase1=[^,]*/sy_foi_phase1=0.13644/; s/sy_early_pool=[^,]*/sy_early_pool=1046/; s/sy_foi_phase2=[^,]*/sy_foi_phase2=0.13120/') ;;
+    HivDeath0) export SYPHILIS_AIDS_DEATH_ALL=0 ;;
+    OneTrt) export SYPHILIS_TRT_REOFFER=0 ;;
+    OrigDeath) export SYPHILIS_NAT_DEATH_STAGE3=0 ;;
+    OneTrtOrigDeath) export SYPHILIS_TRT_REOFFER=0 SYPHILIS_NAT_DEATH_STAGE3=0 ;;
+    Refit1719Hi) CALIB=$(echo "$BEST" | sed -E 's/sy_foi_phase1=[^,]*/sy_foi_phase1=0.13672/; s/sy_early_pool=[^,]*/sy_early_pool=1046/; s/sy_foi_phase2=[^,]*/sy_foi_phase2=0.13081/') ;;
+    *) echo "Unknown variant '$VARIANT'" >&2; exit 2 ;;
+esac
+export SYPHILIS_CALIB=$CALIB SYPHILIS_RR_NORMALIZE=1
+export SYPHILIS_SCENARIO=0 SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=50 SYPHILIS_T=23 SYPHILIS_PREFIX=Rev2026b$VARIANT
+export SYPHILIS_RESULTS_ROOT="$PROJECT_ROOT/results/calibration/rev2026b/sq_checks/$VARIANT/results"
+if [[ -e "$SYPHILIS_RESULTS_ROOT/runs/Rev2026b${VARIANT}_S0_hi" ]]; then
+    echo "Refusing: $SYPHILIS_RESULTS_ROOT/runs/Rev2026b${VARIANT}_S0_hi exists" >&2; exit 4
+fi
+echo "Job $SLURM_JOB_ID on $(hostname), $(date); variant $VARIANT; SYPHILIS_CALIB=$SYPHILIS_CALIB; SYPHILIS_FOI3=${SYPHILIS_FOI3:-unset}; SYPHILIS_DP_ADH=${SYPHILIS_DP_ADH:-unset}; SYPHILIS_AIDS_DEATH_ALL=${SYPHILIS_AIDS_DEATH_ALL:-unset}; SYPHILIS_TRT_REOFFER=${SYPHILIS_TRT_REOFFER:-unset}; SYPHILIS_NAT_DEATH_STAGE3=${SYPHILIS_NAT_DEATH_STAGE3:-unset}"
+matlab -batch "addpath(fullfile('$PROJECT_ROOT','pipeline')); setup_project; run(fullfile('$PROJECT_ROOT','pipeline','simulation','SY_ShellScript.m'));"
+echo "Exit $? at $(date)"

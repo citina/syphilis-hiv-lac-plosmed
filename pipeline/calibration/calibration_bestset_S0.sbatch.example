@@ -1,0 +1,53 @@
+#!/bin/bash
+# Template: the Discovery job script jobs/calib_bestset_S0_rev2026c.sbatch of the 2026-11-07 recalibration (rev2026c), with the account
+# replaced by <account>; copy it to jobs/ on the cluster and set the account, partition and paths.
+# Status quo (S0) with the Rev2026c calibrated best set (the best set of the joint round whose 50-iteration check
+# scores best; all calibrated parameters of calibration_parameters.csv, through SYPHILIS_CALIB; risk-ratio
+# normalization on; no natural death for men with stage 3 HIV, the 2026-11-07 default), 2013-2035, 50 iterations,
+# full tallies. A check of the calibrated fit with the scenario runs' seeds (SY_ShellScript.m: base_seed + 1000 k + the
+# intensity term, not the calibration's base_seed + 1000 k), and the model's full output at the calibrated values
+# (treatment, untreated late latent men, HIV tests, deaths, projections). Not a scenario run.
+# Submit from <PROJECT_ROOT> after the chain (--dependency=afterok:<chain job>).
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_cal_best
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=52
+#SBATCH --mem=160GB
+#SBATCH --time=4:00:00
+#SBATCH --output=logs/%x-%j.out
+# 52 CPUs -> 50 workers, one round of 50 iterations
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+PROJECT_ROOT="<PROJECT_ROOT>"
+CHAIN=$PROJECT_ROOT/results/calibration/rev2026c/chain
+cd "$PROJECT_ROOT"
+SYPHILIS_CALIB=$("$HOME/venvs/syphilis_calib/bin/python" - "$CHAIN" <<'PYEOF'
+import sys
+from pathlib import Path
+import pandas as pd
+chain = sys.argv[1]
+params = pd.read_csv("input_data/calibration_targets/calibration_param/calibration_parameters.csv")
+names = params.loc[params.calibrate == 1, "name"]
+# the best set of the joint round whose 50-iteration check scores best (joint_check50, joint_r2_check50, ...)
+checks = [pd.read_csv(f).sort_values("rank").iloc[0] for f in sorted(Path(chain).glob("joint*_check50/fit_scores.csv"))]
+best = min(checks, key=lambda r: r["score"])
+print(",".join(f"{n}={best[n]:.10g}" for n in names))
+PYEOF
+) || { echo "No 50-iteration check in $CHAIN" >&2; exit 2; }
+export SYPHILIS_CALIB SYPHILIS_RR_NORMALIZE=1
+# Explicit, though it is the SY_ShellScript.m default from 2026-11-07 (rev2026b's best-set run had 1)
+export SYPHILIS_NAT_DEATH_STAGE3=0
+export SYPHILIS_SCENARIO=0 SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=50 SYPHILIS_T=23 SYPHILIS_PREFIX=Rev2026cBest
+export SYPHILIS_RESULTS_ROOT="$PROJECT_ROOT/results/calibration/rev2026c/best_set_S0/results"
+if [[ -e "$SYPHILIS_RESULTS_ROOT/runs/Rev2026cBest_S0_hi" ]]; then
+    echo "Refusing: $SYPHILIS_RESULTS_ROOT/runs/Rev2026cBest_S0_hi exists" >&2; exit 4
+fi
+echo "Job $SLURM_JOB_ID on $(hostname), $(date); SYPHILIS_CALIB=$SYPHILIS_CALIB"
+matlab -batch "addpath(fullfile('$PROJECT_ROOT','pipeline')); setup_project; run(fullfile('$PROJECT_ROOT','pipeline','simulation','SY_ShellScript.m'));"
+echo "Exit $? at $(date)"

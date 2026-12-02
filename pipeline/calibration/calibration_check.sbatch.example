@@ -1,0 +1,63 @@
+#!/bin/bash
+# Check of a scored step's best set with more iterations (run_calibration_check.m), split across a SLURM array:
+# task i of N runs iterations i, i + N, ... of CALIB_ITERS. The array must be 1-N. Submit from the repository root:
+#   jid=$(sbatch --parsable --array=1-5 --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_FROM=joint,CALIB_ITERS=50 \
+#         pipeline/calibration/calibration_check.sbatch)
+#   sbatch --dependency=afterany:$jid --export=ALL,CALIB_OUT_DIR=/path/to/calibration/chain,CALIB_STEP=joint_check50 \
+#         pipeline/calibration/calibration_score.sbatch     # with CALIB_STAGE=0 (the step is not in calibration_steps.csv)
+# Writes <CALIB_OUT_DIR>/<CALIB_FROM>_check<CALIB_ITERS>/. Same resources and hang guard as calibration_step.sbatch.
+#SBATCH --account=<account>
+#SBATCH --partition=<partition>
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=12
+#SBATCH --mem=36G
+#SBATCH --time=8:00:00
+#SBATCH --job-name=syp_cal_check
+#SBATCH --output=logs/%x-%A_%a.out
+
+if [[ -z "${CALIB_OUT_DIR:-}" || -z "${CALIB_FROM:-}" || -z "${CALIB_ITERS:-}" ]]; then
+    echo "Set CALIB_OUT_DIR, CALIB_FROM and CALIB_ITERS." >&2
+    exit 2
+fi
+CALIB_STEP="${CALIB_FROM}_check${CALIB_ITERS}"
+TASK=${SLURM_ARRAY_TASK_ID:-1}
+# CALIB_NTASKS: the step's number of slices when resubmitting only some tasks (e.g. --array=3 with CALIB_NTASKS=7)
+NTASKS=${CALIB_NTASKS:-${SLURM_ARRAY_TASK_COUNT:-1}}
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+ROOT="$(cd "${SLURM_SUBMIT_DIR:-$(pwd)}" && pwd)"
+if [[ ! -f "$ROOT/pipeline/calibration/run_calibration_check.m" ]]; then
+    echo "Submit from the repository root (no pipeline/calibration/run_calibration_check.m in $ROOT)." >&2
+    exit 2
+fi
+cd "$ROOT"
+echo "Job ${SLURM_ARRAY_JOB_ID:-$SLURM_JOB_ID} task $TASK of $NTASKS on $(hostname); check $CALIB_STEP; out $CALIB_OUT_DIR; $(date)"
+
+# PYTHON_BIN is used only when the array has one task (the step is then scored at its end).
+# MATLAB writes MARKER once the step's runs are done; a MATLAB that has not exited 2 minutes later (a pool shutdown
+# hung once) is stopped, so the array finishes and the scoring job can start.
+mkdir -p "$CALIB_OUT_DIR/$CALIB_STEP"
+MARKER="$CALIB_OUT_DIR/$CALIB_STEP/.task${TASK}_of_${NTASKS}_done_${SLURM_JOB_ID:-local}"
+matlab -batch "addpath(fullfile('$ROOT','pipeline')); setup_project; run_calibration_check('$CALIB_OUT_DIR', '$CALIB_FROM', $CALIB_ITERS, $TASK, $NTASKS, '${PYTHON_BIN:-python3}'); fclose(fopen('$MARKER', 'w'));" &
+MATLAB_PID=$!
+while kill -0 "$MATLAB_PID" 2>/dev/null; do
+    if [[ -f "$MARKER" ]]; then
+        for _ in $(seq 1 12); do kill -0 "$MATLAB_PID" 2>/dev/null || break; sleep 10; done
+        if kill -0 "$MATLAB_PID" 2>/dev/null; then
+            echo "MATLAB still running 2 minutes after the step finished; stopping it at $(date)"
+            pkill -TERM -P "$MATLAB_PID" 2>/dev/null; kill -TERM "$MATLAB_PID" 2>/dev/null; sleep 15
+            pkill -KILL -P "$MATLAB_PID" 2>/dev/null; kill -KILL "$MATLAB_PID" 2>/dev/null
+        fi
+        break
+    fi
+    sleep 20
+done
+wait "$MATLAB_PID"
+status=$?
+if [[ -f "$MARKER" ]]; then status=0; fi
+echo "MATLAB exit status: $status at $(date)"
+exit $status

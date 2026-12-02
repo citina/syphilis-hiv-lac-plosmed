@@ -34,23 +34,32 @@ default_config = struct(...
     'inputWorkbook', paths.inputWorkbook, ...
     'paths', paths, ...
     'base_seed', 12345, ...
-    'num_iterations', 150, ... % TOTAL iterations to compute and aggregate
-    'iter_start', 1, ...       % first iteration to compute; full 1-150 regen (April runs used an older tally schema, so they cannot be reused). Set >1 (or SYPHILIS_ITER_START) only to APPEND when the schema is unchanged.
+    'num_iterations', 150, ... % TOTAL iterations to compute and aggregate (SYPHILIS_NUM_ITERATIONS)
+    'iter_start', 1, ...       % first iteration to compute; >1 (SYPHILIS_ITER_START) appends to existing iterations, only when the tally schema is unchanged
     'T', 23, ... %23
     'sy_foi_phase1', 0.086, ...
     'sy_foi_phase2', 0.081, ...
     'sy_foi_phase3', [], ...
-    'scenarios', [0], ... % S0 only for now (timing test). Full study set: [0 2 6 14 18 45 46 47]. Per-scenario HPC jobs override this via SYPHILIS_SCENARIO.
+    'scenarios', [0], ... % per-scenario HPC jobs set SYPHILIS_SCENARIO
     'is_calibration', false, ...
     'interventionStart_yr', 2027, ...
-    'testVersionPrefix', 'Jun2026', ...
+    'testVersionPrefix', 'Rev2026', ... % revision runs (DoxyPEP adherence 1); Jun2026 = submitted runs (adherence 0.785)
     'flags', struct(...
         'hivOn', 1, ...
         'hivPrEPOn', 1, ...
         'agingOn', 1, ...
         'pehOn', 1, ...
         'methOn', 1, ...
-        'dpOn', 1 ...
+        'dpOn', 1, ...
+        'dpMonthlyTest', 0, ... % 1 = test every DoxyPEP user every month (Jun2026 rule); 0 = test at initiation only
+        'aidsDeathAll', 1, ... % 1 = HIV-related deaths for everyone with stage 3 (Rev2026); 0 = as in Jun2026 and the calibration (no one dies in that step)
+        'eicKeep', 0, ... % 1 = once EIC, stay EIC (Jun2026); 0 = EIC re-evaluated from current services every update (Rev2026)
+        'dxScreen', 1, ... % 1 = monthly screening draw, symptom pathway, late latent decay on screening (Rev2026); 0 = Jun2026 diagnosis probabilities
+        'hivDxMonthly', 1, ... % 1 = HIV diagnosed monthly, at every syphilis test (Rev2026; needs dxScreen); 0 = Jun2026 yearly awareness step
+        'trtOnce', 1, ... % 1 = one treatment-completion draw per opportunity (Rev2026); 0 = Jun2026, the same probability every month until treated
+        'trtReoffer', 1, ... % 1 = men who did not complete treatment are offered it at their next screen (Rev2026); 0 = one chance only (tested 2026-11-07, not adopted)
+        'natDeathStage3', 0, ... % 0 = no natural death for stage 3 HIV, who die only in the HIV-related step, as in the original HIV model (Rev2026, adopted 2026-11-07); 1 = natural death for everyone (rev2026b calibration runs); with aidsDeathAll = 0 stage 3 men keep natural death
+        'syRRNormalize', 0 ... % 1 = normalize the age, race, HIV and PEH syphilis risk ratios (sy_rr_normalizer.m); 0 = as in Jun2026
     ));
 
 % Use external config if provided, otherwise use default
@@ -81,6 +90,13 @@ if ~config.is_calibration
         config.num_iterations = str2double(env_num_iter);
         fprintf('Override: num_iterations = %d (from SYPHILIS_NUM_ITERATIONS)\n', config.num_iterations);
     end
+    % Years simulated from 2013 (e.g. 11 = 2013-2023, the calibration period); earlier years are
+    % unchanged by a shorter run
+    env_T = getenv('SYPHILIS_T');
+    if ~isempty(env_T)
+        config.T = str2double(env_T);
+        fprintf('Override: T = %d years (from SYPHILIS_T)\n', config.T);
+    end
     % Projection-period (year >= 2027) syphilis FOI for the sensitivity variants.
     % Base (_hi) leaves phase 3 unset, so projection uses phase 1 (0.086). Set
     % SYPHILIS_FOI3 with a matching SYPHILIS_SUFFIX, e.g. FOI3=0.081/SUFFIX=low,
@@ -95,6 +111,125 @@ if ~config.is_calibration
         config.suffix = env_suffix;
         fprintf('Override: output suffix = _%s (from SYPHILIS_SUFFIX)\n', config.suffix);
     end
+    % Output prefix and DoxyPEP adherence (sensitivity analysis: SYPHILIS_DP_ADH=0.8 with its own prefix)
+    env_prefix = getenv('SYPHILIS_PREFIX');
+    if ~isempty(env_prefix)
+        config.testVersionPrefix = env_prefix;
+        fprintf('Override: output prefix = %s (from SYPHILIS_PREFIX)\n', config.testVersionPrefix);
+    end
+    env_dp_adh = getenv('SYPHILIS_DP_ADH');
+    if ~isempty(env_dp_adh)
+        config.dp_adh = str2double(env_dp_adh);
+        fprintf('Override: DoxyPEP adherence = %.3f (from SYPHILIS_DP_ADH)\n', config.dp_adh);
+    end
+    % Sensitivity analysis (resistance that also lowers cure): SYPHILIS_CURE_MULT multiplies the cure probability of
+    % every completed syphilis treatment from January of the intervention start year (sy_shellMod.m, section 3).
+    % Unset: no multiplier, so every other run is unchanged.
+    env_cure_mult = getenv('SYPHILIS_CURE_MULT');
+    if ~isempty(env_cure_mult)
+        config.cure_mult = str2double(env_cure_mult);
+        if ~(isfinite(config.cure_mult) && config.cure_mult > 0 && config.cure_mult <= 1)
+            error('SYPHILIS_CURE_MULT must be a number above 0 and at most 1, got "%s"', env_cure_mult);
+        end
+        fprintf('Override: syphilis cure probability x %.3f from the intervention start year (from SYPHILIS_CURE_MULT)\n', config.cure_mult);
+    end
+    env_prep_age = getenv('SYPHILIS_PREP_AGE_JUN2026');
+    if ~isempty(env_prep_age)
+        config.prep_age_jun2026 = str2double(env_prep_age);
+        fprintf('Override: Jun2026 PrEP start and stop (one value for all ages) = %d (from SYPHILIS_PREP_AGE_JUN2026)\n', config.prep_age_jun2026);
+    end
+    env_rr_est = getenv('SYPHILIS_RR_EST');
+    if ~isempty(env_rr_est)
+        config.sy_rr_est = str2double(env_rr_est);
+        fprintf('Override: EIC syphilis acquisition RR = %.2f (from SYPHILIS_RR_EST)\n', config.sy_rr_est);
+    end
+    env_late_dx = getenv('SYPHILIS_LATE_DX_MULT');
+    if ~isempty(env_late_dx)
+        config.sy_late_dx_mult = str2double(env_late_dx);
+        fprintf('Override: late latent diagnosis probability multiplier = %.3f (from SYPHILIS_LATE_DX_MULT)\n', config.sy_late_dx_mult);
+    end
+    % Symptom-driven diagnosis probability (0.25) and late latent screening decay rate (0.1 a year before the
+    % calibration). Used only with config.flags.dxScreen = 1.
+    env_p_sym = getenv('SYPHILIS_P_SYM');
+    if ~isempty(env_p_sym)
+        config.sy_p_sym = str2double(env_p_sym);
+        fprintf('Override: symptom-driven diagnosis probability = %.3f (from SYPHILIS_P_SYM)\n', config.sy_p_sym);
+    end
+    env_late_decay = getenv('SYPHILIS_LATE_DECAY');
+    if ~isempty(env_late_decay)
+        config.sy_late_decay = str2double(env_late_decay);
+        fprintf('Override: late latent screening decay rate = %.3f a year (from SYPHILIS_LATE_DECAY)\n', config.sy_late_decay);
+    end
+    % Regression check against Jun2026: SYPHILIS_DP_MONTHLY_TEST=1, SYPHILIS_DP_ADH=0.785, SYPHILIS_RR_EST=1.5,
+    % SYPHILIS_AIDS_DEATH_ALL=0, SYPHILIS_PREP_AGE_JUN2026=1, SYPHILIS_EIC_KEEP=1, SYPHILIS_DX_SCREEN=0,
+    % SYPHILIS_TRT_MONTHLY=1 (SYPHILIS_DX_SCREEN=0 also restores the yearly HIV awareness step); for S48 / S49 also
+    % SYPHILIS_DP_TARGET_DOSES_JUN2026=1 (the Jun2026 extra-start counts); for S18 also SYPHILIS_S18_FROM_2023=1
+    env_trt_monthly = getenv('SYPHILIS_TRT_MONTHLY');
+    if ~isempty(env_trt_monthly)
+        config.flags.trtOnce = 1 - str2double(env_trt_monthly);
+        fprintf('Override: treatment drawn every month until treated (Jun2026 rule) = %s (from SYPHILIS_TRT_MONTHLY)\n', env_trt_monthly);
+    end
+    env_trt_reoffer = getenv('SYPHILIS_TRT_REOFFER');
+    if ~isempty(env_trt_reoffer)
+        config.flags.trtReoffer = str2double(env_trt_reoffer);
+        fprintf('Override: treatment offered again at the next screen = %d (from SYPHILIS_TRT_REOFFER)\n', config.flags.trtReoffer);
+    end
+    env_nat_death3 = getenv('SYPHILIS_NAT_DEATH_STAGE3');
+    if ~isempty(env_nat_death3)
+        config.flags.natDeathStage3 = str2double(env_nat_death3);
+        fprintf('Override: natural death for men with stage 3 HIV = %d (from SYPHILIS_NAT_DEATH_STAGE3)\n', config.flags.natDeathStage3);
+    end
+    env_hiv_dx_yearly = getenv('SYPHILIS_HIV_DX_YEARLY');
+    if ~isempty(env_hiv_dx_yearly)
+        config.flags.hivDxMonthly = 1 - str2double(env_hiv_dx_yearly);
+        fprintf('Override: yearly HIV awareness step (Jun2026 rule) = %s (from SYPHILIS_HIV_DX_YEARLY)\n', env_hiv_dx_yearly);
+    end
+    env_eic_keep = getenv('SYPHILIS_EIC_KEEP');
+    if ~isempty(env_eic_keep)
+        config.flags.eicKeep = str2double(env_eic_keep);
+        fprintf('Override: EIC kept once assigned (Jun2026 rule) = %d (from SYPHILIS_EIC_KEEP)\n', config.flags.eicKeep);
+    end
+    env_dx_screen = getenv('SYPHILIS_DX_SCREEN');
+    if ~isempty(env_dx_screen)
+        config.flags.dxScreen = str2double(env_dx_screen);
+        fprintf('Override: screening-based syphilis diagnosis = %d (from SYPHILIS_DX_SCREEN)\n', config.flags.dxScreen);
+    end
+    env_dp_monthly_test = getenv('SYPHILIS_DP_MONTHLY_TEST');
+    if ~isempty(env_dp_monthly_test)
+        config.flags.dpMonthlyTest = str2double(env_dp_monthly_test);
+        fprintf('Override: DoxyPEP monthly testing = %d (from SYPHILIS_DP_MONTHLY_TEST)\n', config.flags.dpMonthlyTest);
+    end
+    env_s18_from_2023 = getenv('SYPHILIS_S18_FROM_2023');
+    if ~isempty(env_s18_from_2023)
+        config.flags.s18From2023 = str2double(env_s18_from_2023);
+        fprintf('Override: S18 allows ages 15-17 from 2023 (Jun2026 rule) = %d (from SYPHILIS_S18_FROM_2023)\n', config.flags.s18From2023);
+    end
+    env_dp_target_doses = getenv('SYPHILIS_DP_TARGET_DOSES_JUN2026');
+    if ~isempty(env_dp_target_doses)
+        config.flags.dpTargetDosesJun2026 = str2double(env_dp_target_doses);
+        fprintf('Override: S48/S49 extra DoxyPEP starts from the Jun2026 file = %d (from SYPHILIS_DP_TARGET_DOSES_JUN2026)\n', config.flags.dpTargetDosesJun2026);
+    end
+    env_aids_death_all = getenv('SYPHILIS_AIDS_DEATH_ALL');
+    if ~isempty(env_aids_death_all)
+        config.flags.aidsDeathAll = str2double(env_aids_death_all);
+        fprintf('Override: HIV-related deaths for everyone with stage 3 = %d (from SYPHILIS_AIDS_DEATH_ALL)\n', config.flags.aidsDeathAll);
+    end
+    env_rr_normalize = getenv('SYPHILIS_RR_NORMALIZE');
+    if ~isempty(env_rr_normalize)
+        config.flags.syRRNormalize = str2double(env_rr_normalize);
+        fprintf('Override: syphilis risk-ratio normalization = %d (from SYPHILIS_RR_NORMALIZE)\n', config.flags.syRRNormalize);
+    end
+    % Calibration parameter values (names of calibration_parameters.csv; apply_calibration.m), e.g.
+    % SYPHILIS_CALIB="prep_init_mult=0.855,hiv_infect_mult=0.72"
+    env_calib = getenv('SYPHILIS_CALIB');
+    if ~isempty(env_calib)
+        for calib_item = strsplit(env_calib, ',')
+            calib_kv = strsplit(strtrim(calib_item{1}), '=');
+            config.calib.(strtrim(calib_kv{1})) = str2double(calib_kv{2});
+        end
+        fprintf('Override: calibration values %s (from SYPHILIS_CALIB)\n', env_calib);
+        clear calib_item calib_kv
+    end
 end
 
 % Create output directory if it doesn't exist
@@ -102,35 +237,35 @@ if ~exist(config.dataDirHeader, 'dir')
     mkdir(config.dataDirHeader);
 end
 
-% Scenario descriptions
+% Scenario descriptions, indexed by scenario ID + 1; '' = retired ID (code removed 2026-10-29, see git history)
 scenario_descriptions = {
     'S0: base case'
-    'S1: 2x diagnosis'
+    ''  % S1 retired
     'S2: 2x DP'
     'S3: 10x DP'
     'S4: 1.1x diagnosis'
     'S5: 1.3x diagnosis'
     'S6: 4x DP'
     'S7: 1.3x diagnosis for est'
-    'S8: 4x DP for est'
-    'S9: 1.3x diagnosis rate + 4x DP for est'
-    'S10: 1.3x diagnosis rate + 2x DP for est'
-    'S11: 2x DP for est'
-    'S12: contact tracing (20% of 1st contacts infected/undiagnosed)'
-    'S13: 20x DP for people 18-24'
+    ''  % S8 retired
+    ''  % S9 retired
+    ''  % S10 retired
+    ''  % S11 retired
+    ''  % S12 retired
+    ''  % S13 retired
     'S14: 6x DP'
     'S15: 8x DP'
     'S16: 20x DP'
-    'S17: 15x DP'
+    ''  % S17 retired
     'S18: DP allowed for people 15-18'
-    'S19: 20x DP for people 15-24'
+    ''  % S19 retired
     'S20: 18x DP for est'
-    'S21: DP for all people 15-24'
-    'S22: DP for all people 18-24'
-    'S23: DP for all people 15-18'
-    'S24: 13x DP'
-    'S25: 20x DP for people 15-18'
-    'S26: no DP for anyone'
+    ''  % S21 retired
+    ''  % S22 retired
+    ''  % S23 retired
+    ''  % S24 retired
+    ''  % S25 retired
+    ''  % S26 retired
     'S27: 1.3x diagnosis for new'
     'S28: 18x DP for new'
     'S29: 1.2x diagnosis'
@@ -154,7 +289,58 @@ scenario_descriptions = {
     'S47: exact S14 budget (6x DP for all) redirected to people 18-24 only'
     'S48: exact S32 budget (12x DP for all) redirected to EIC only'
     'S49: exact S32 budget (12x DP for all) redirected to non-EIC only'
+    'S50: outreach screening program, 4,000 people a month'
+    'S51: outreach screening program, 8,000 people a month'
+    'S52: outreach screening program, 12,000 people a month'
+    'S53: outreach screening program, 16,000 people a month'
+    'S54: outreach screening program, 20,000 people a month'
+    'S55: outreach screening program 4,000 a month + 6x DP'
+    'S56: outreach screening program 4,000 a month + 12x DP'
+    'S57: outreach screening program 4,000 a month + 18x DP'
+    'S58: outreach screening program 8,000 a month + 6x DP'
+    'S59: outreach screening program 8,000 a month + 12x DP'
+    'S60: outreach screening program 8,000 a month + 18x DP'
+    'S61: outreach screening program 12,000 a month + 6x DP'
+    'S62: outreach screening program 12,000 a month + 12x DP'
+    'S63: outreach screening program 12,000 a month + 18x DP'
+    'S64: exact S50 budget (program 4,000 a month) redirected to EIC only: 6,374 a month'
+    'S65: exact S50 budget (program 4,000 a month) redirected to non-EIC only: 3,646 a month'
+    'S66: outreach screening program, 4,000 EIC men a month (the S50 number of people, EIC only)'
+    'S67: outreach screening program, 4,000 non-EIC men a month (the S50 number of people, non-EIC only)'
+    'S68: outreach screening program, 1,000 people a month'
+    'S69: outreach screening program, 2,000 people a month'
+    'S70: outreach screening program, 8,000 EIC men a month (the S51 number of people, EIC only)'
+    'S71: outreach screening program, 8,000 non-EIC men a month (the S51 number of people, non-EIC only)'
+    'S72: outreach screening program, 12,000 EIC men a month (the S52 number of people, EIC only)'
+    'S73: outreach screening program, 12,000 non-EIC men a month (the S52 number of people, non-EIC only)'
+    'S74: S14 extra DoxyPEP start visits (6x DP for all - S0) redirected to EIC only'
+    'S75: S14 extra DoxyPEP start visits (6x DP for all - S0) redirected to non-EIC only'
+    'S76: S35 extra DoxyPEP start visits (18x DP for all - S0) redirected to EIC only'
+    'S77: S35 extra DoxyPEP start visits (18x DP for all - S0) redirected to non-EIC only'
+    'S78: S66 + S74: program 4,000 EIC men a month + 6x DP extra start visits to EIC only'
+    'S79: S67 + S75: program 4,000 non-EIC men a month + 6x DP extra start visits to non-EIC only'
+    'S80: S72 + S76: program 12,000 EIC men a month + 18x DP extra start visits to EIC only'
+    'S81: S73 + S77: program 12,000 non-EIC men a month + 18x DP extra start visits to non-EIC only'
+    'S82: program 4,000 EIC men a month + 18x DP extra start visits to EIC only'
+    'S83: program 4,000 non-EIC men a month + 18x DP extra start visits to non-EIC only'
+    'S84: program 8,000 EIC men a month + 6x DP extra start visits to EIC only'
+    'S85: program 8,000 non-EIC men a month + 6x DP extra start visits to non-EIC only'
+    'S86: program 8,000 EIC men a month + 18x DP extra start visits to EIC only'
+    'S87: program 8,000 non-EIC men a month + 18x DP extra start visits to non-EIC only'
+    'S88: program 12,000 EIC men a month + 6x DP extra start visits to EIC only'
+    'S89: program 12,000 non-EIC men a month + 6x DP extra start visits to non-EIC only'
+    'S90: program 4,000 EIC men a month + 12x DP extra start visits to EIC only'
+    'S91: program 4,000 non-EIC men a month + 12x DP extra start visits to non-EIC only'
+    'S92: program 8,000 EIC men a month + 12x DP extra start visits to EIC only'
+    'S93: program 8,000 non-EIC men a month + 12x DP extra start visits to non-EIC only'
+    'S94: program 12,000 EIC men a month + 12x DP extra start visits to EIC only'
+    'S95: program 12,000 non-EIC men a month + 12x DP extra start visits to non-EIC only'
 };
+for scenario = config.scenarios
+    if scenario + 1 > numel(scenario_descriptions) || isempty(scenario_descriptions{scenario + 1})
+        error('SY_ShellScript:scenario', 'Scenario %d is not defined.', scenario);
+    end
+end
 
 % Main simulation loop
 pool_was_created = false;
@@ -177,10 +363,9 @@ for foi_idx = 1:length(foi_values)
         if config.is_calibration
             testVersion = current_version;
         else
-            % New output prefix so the full 1-150 regen (expanded 319-col tally
-            % schema) writes to FRESH folders and does NOT overwrite the April
-            % 50-iter runs. '_hi' still denotes the FOI 0.086 calibration.
-            prefix = 'Jun2026';
+            % Output folder <prefix>_S<scenario>_<suffix>. Rev2026 = revision runs; Jun2026 = submitted
+            % runs (DoxyPEP adherence 0.785, monthly DoxyPEP testing), never overwritten.
+            prefix = 'Rev2026';
             if isfield(config, 'testVersionPrefix') && ~isempty(config.testVersionPrefix)
                 prefix = config.testVersionPrefix;
             end
@@ -328,7 +513,52 @@ function saveSimulationConfig(config, outputPath, testVersion, scenario_descript
     fprintf(fid, 'PEH: %s\n', iif(config.flags.pehOn, 'On', 'Off'));
     fprintf(fid, 'Meth: %s\n', iif(config.flags.methOn, 'On', 'Off'));
     fprintf(fid, 'DP: %s\n', iif(config.flags.dpOn, 'On', 'Off'));
-    
+    if isfield(config.flags, 'dpMonthlyTest')
+        fprintf(fid, 'DP syphilis testing: %s\n', iif(config.flags.dpMonthlyTest==1, 'every month', 'at initiation'));
+    end
+    if isfield(config.flags, 'aidsDeathAll')
+        fprintf(fid, 'HIV-related deaths: %s\n', iif(config.flags.aidsDeathAll==1, 'everyone with stage 3', 'none (as in Jun2026 and the calibration)'));
+    end
+    fprintf(fid, 'Natural death, stage 3 HIV: %s\n', iif(~(isfield(config.flags, 'aidsDeathAll') && config.flags.aidsDeathAll==1) || ...
+        (isfield(config.flags, 'natDeathStage3') && config.flags.natDeathStage3==1), ...
+        'yes (rev2026b calibration runs; Jun2026)', 'no, HIV-related step only (original HIV model; Rev2026)'));
+    if isfield(config.flags, 'syRRNormalize')
+        fprintf(fid, 'Syphilis risk-ratio normalization: %s\n', iif(config.flags.syRRNormalize==1, 'on', 'off'));
+    end
+    fprintf(fid, 'PrEP start and stop: %s\n', iif(isfield(config, 'prep_age_jun2026') && config.prep_age_jun2026==1, ...
+        'Jun2026 (one value for all ages)', 'Rev2026 (by age)'));
+    fprintf(fid, 'Care status (EIC): %s\n', iif(isfield(config.flags, 'eicKeep') && config.flags.eicKeep==1, ...
+        'kept once assigned (Jun2026)', 'service-based each month (Rev2026)'));
+    if isfield(config.flags, 'dxScreen') && config.flags.dxScreen==0
+        fprintf(fid, 'Syphilis diagnosis: Jun2026 diagnosis probabilities\n');
+    else
+        p_sym_txt = '0.25 (default)';
+        if isfield(config, 'sy_p_sym'), p_sym_txt = num2str(config.sy_p_sym); end
+        decay_txt = '0.1 (default)';
+        if isfield(config, 'sy_late_decay'), decay_txt = num2str(config.sy_late_decay); end
+        fprintf(fid, 'Syphilis diagnosis: screening draw + symptom pathway (Rev2026); symptom probability %s, late latent decay %s a year\n', ...
+            p_sym_txt, decay_txt);
+    end
+    fprintf(fid, 'HIV diagnosis: %s\n', iif(~(isfield(config.flags, 'dxScreen') && config.flags.dxScreen==0) && ...
+        ~(isfield(config.flags, 'hivDxMonthly') && config.flags.hivDxMonthly==0), ...
+        'monthly, at every syphilis test (Rev2026)', 'yearly awareness step (Jun2026)'));
+    fprintf(fid, 'Syphilis treatment: %s\n', iif(isfield(config.flags, 'trtOnce') && config.flags.trtOnce==0, ...
+        'the same completion probability every month until treated (Jun2026)', ...
+        iif(isfield(config.flags, 'trtReoffer') && config.flags.trtReoffer==0, ...
+            'one completion draw per diagnosis; failures offered again, non-completers never (one chance)', ...
+            'one completion draw per opportunity; failures offered again, non-completers at their next screen (Rev2026)')));
+    if isfield(config, 'dp_adh') && ~isempty(config.dp_adh)
+        fprintf(fid, 'DoxyPEP adherence (SYPHILIS_DP_ADH): %g\n', config.dp_adh);
+    end
+    if isfield(config, 'cure_mult') && ~isempty(config.cure_mult)
+        fprintf(fid, 'Syphilis cure probability multiplier from %d (SYPHILIS_CURE_MULT): %g\n', ...
+            config.interventionStart_yr, config.cure_mult);
+    end
+    if isfield(config, 'calib') && ~isempty(config.calib)
+        fprintf(fid, 'Calibration values: %s\n', strjoin(cellfun(@(n) sprintf('%s = %g', n, config.calib.(n)), ...
+            fieldnames(config.calib), 'UniformOutput', false), ', '));
+    end
+
     fclose(fid);
 end
 

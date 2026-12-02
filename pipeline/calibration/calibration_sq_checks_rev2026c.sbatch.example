@@ -1,0 +1,72 @@
+#!/bin/bash
+# Template: the Discovery job script jobs/sq_check_rev2026c.sbatch of the 2026-11-08 post-2026 intensity variants
+# (jobs 13835728-13835733; log "post-2026 intensity variants of rev2026c") with the account replaced by <account>; copy
+# it to jobs/ on the cluster and set the account, partition and paths.
+# Status quo (S0) variants of the rev2026c best set (joint set 96), one variant per job
+# (sbatch --cpus-per-task=27 --mem=90GB sq_check_rev2026c.sbatch <variant>): 2013-2035, 50 iterations, the scenario
+# seeds (as calib_bestset_S0_rev2026c.sbatch, so 2013-2026 is identical to results/calibration/rev2026c/best_set_S0).
+# Only the transmission intensity from 2027 (SYPHILIS_FOI3, normalized scale; raw = x 0.6627) differs. They inform
+# the choice of the post-2026 intensities for the scenario runs (2026-11-08; Citina's design: low = the 2019-2026
+# value, base = the 2013-2018 value, high = x% above the 2013-2018 value); not scenario runs.
+#   FoiPh2   intensity from 2027 = the 2019-2026 value (0.13241; 3.8% below the 2013-2018 value)
+#   FoiUp02  the 2013-2018 value (0.13770) x 1.02
+#   FoiUp04  x 1.04
+#   FoiUp06  x 1.06
+#   FoiUp08  x 1.08
+#   FoiUp10  x 1.10
+# The base (the 2013-2018 value, SYPHILIS_FOI3 unset) is results/calibration/rev2026c/best_set_S0.
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_sq_c
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=27
+#SBATCH --mem=90GB
+#SBATCH --time=3:00:00
+#SBATCH --output=logs/%x-%j.out
+# 27 CPUs -> 25 workers, two rounds of 25 iterations (about 70 minutes)
+
+VARIANT=$1
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+PROJECT_ROOT="<PROJECT_ROOT>"
+CHAIN=$PROJECT_ROOT/results/calibration/rev2026c/chain
+PY="$HOME/venvs/syphilis_calib/bin/python"
+cd "$PROJECT_ROOT"
+BEST=$("$PY" - "$CHAIN" <<'PYEOF'
+import sys
+from pathlib import Path
+import pandas as pd
+chain = sys.argv[1]
+params = pd.read_csv("input_data/calibration_targets/calibration_param/calibration_parameters.csv")
+names = params.loc[params.calibrate == 1, "name"]
+checks = [pd.read_csv(f).sort_values("rank").iloc[0] for f in sorted(Path(chain).glob("joint*_check50/fit_scores.csv"))]
+best = min(checks, key=lambda r: r["score"])
+print(",".join(f"{n}={best[n]:.10g}" for n in names))
+PYEOF
+) || { echo "No 50-iteration check in $CHAIN" >&2; exit 2; }
+PH1=$(echo "$BEST" | tr ',' '\n' | awk -F= '$1=="sy_foi_phase1"{print $2}')
+PH2=$(echo "$BEST" | tr ',' '\n' | awk -F= '$1=="sy_foi_phase2"{print $2}')
+case "$VARIANT" in
+    FoiPh2)  export SYPHILIS_FOI3=$PH2 ;;
+    FoiUp02) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH1*1.02:.10g}')") ;;
+    FoiUp04) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH1*1.04:.10g}')") ;;
+    FoiUp06) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH1*1.06:.10g}')") ;;
+    FoiUp08) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH1*1.08:.10g}')") ;;
+    FoiUp10) export SYPHILIS_FOI3=$("$PY" -c "print(f'{$PH1*1.10:.10g}')") ;;
+    *) echo "Unknown variant '$VARIANT'" >&2; exit 2 ;;
+esac
+export SYPHILIS_CALIB=$BEST SYPHILIS_RR_NORMALIZE=1
+# Explicit, though it is the SY_ShellScript.m default from 2026-11-07 (rev2026c was calibrated with it)
+export SYPHILIS_NAT_DEATH_STAGE3=0
+export SYPHILIS_SCENARIO=0 SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=50 SYPHILIS_T=23 SYPHILIS_PREFIX=Rev2026c$VARIANT
+export SYPHILIS_RESULTS_ROOT="$PROJECT_ROOT/results/calibration/rev2026c/sq_checks/$VARIANT/results"
+if [[ -e "$SYPHILIS_RESULTS_ROOT/runs/Rev2026c${VARIANT}_S0_hi" ]]; then
+    echo "Refusing: $SYPHILIS_RESULTS_ROOT/runs/Rev2026c${VARIANT}_S0_hi exists" >&2; exit 4
+fi
+echo "Job $SLURM_JOB_ID on $(hostname), $(date); variant $VARIANT; SYPHILIS_CALIB=$SYPHILIS_CALIB; SYPHILIS_FOI3=$SYPHILIS_FOI3; SYPHILIS_NAT_DEATH_STAGE3=$SYPHILIS_NAT_DEATH_STAGE3"
+matlab -batch "addpath(fullfile('$PROJECT_ROOT','pipeline')); setup_project; run(fullfile('$PROJECT_ROOT','pipeline','simulation','SY_ShellScript.m'));"
+echo "Exit $? at $(date)"

@@ -1,0 +1,49 @@
+#!/bin/bash
+# Regression check of the Rev2026 code with the Jun2026 settings (the submitted runs), 2 iterations per task:
+# every switch of SY_ShellScript.m set back to Jun2026 (DoxyPEP adherence 0.785, monthly DoxyPEP testing, EIC RR 1.5,
+# no HIV-related deaths, Jun2026 PrEP start and stop, lasting EIC, Jun2026 diagnosis probabilities and yearly HIV
+# awareness step, monthly treatment draws). Iterations 1-2 must reproduce the Jun2026 runs' Tally/DPTally files
+# (the new_aware_* splits other than _new / _est differ by design: the PrEP-step tally fix).
+# Manifest (one line per task): SCEN SUFFIX FOI3 (normalization off, so raw; "-" = the 2013-2018 value 0.086).
+# Copy to jobs/ with the account set; submit from the project root:
+#   sbatch --array=1-<lines> jobs/check_regress_jun2026.sbatch <manifest> <tag>
+# Output: checks/<tag>/results/runs/Jun2026_S<scen>_<suffix>/ (the task refuses an existing folder).
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_regress
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32GB
+#SBATCH --time=4:00:00
+#SBATCH --output=logs/regress-%A_%a.out
+
+MANIFEST=$1
+TAG=$2
+ROOT="<PROJECT_ROOT>"
+cd "$ROOT" || exit 2
+[[ -f "$MANIFEST" && -n "$TAG" ]] || { echo "Usage: sbatch --array=1-N check_regress_jun2026.sbatch <manifest> <tag>" >&2; exit 2; }
+read -r SCEN SUFFIX FOI3 <<< "$(sed -n "${SLURM_ARRAY_TASK_ID}p" "$MANIFEST")"
+[[ -n "$SCEN" && -n "$SUFFIX" && -n "$FOI3" ]] || { echo "Bad manifest line ${SLURM_ARRAY_TASK_ID}" >&2; exit 2; }
+
+export SYPHILIS_RESULTS_ROOT=$ROOT/checks/$TAG/results
+export SYPHILIS_PREFIX=Jun2026 SYPHILIS_DP_ADH=0.785 SYPHILIS_DP_MONTHLY_TEST=1 SYPHILIS_RR_EST=1.5 \
+       SYPHILIS_AIDS_DEATH_ALL=0 SYPHILIS_PREP_AGE_JUN2026=1 SYPHILIS_EIC_KEEP=1 SYPHILIS_DX_SCREEN=0 \
+       SYPHILIS_TRT_MONTHLY=1 SYPHILIS_DP_TARGET_DOSES_JUN2026=1 SYPHILIS_S18_FROM_2023=1
+unset SYPHILIS_CALIB SYPHILIS_RR_NORMALIZE SYPHILIS_NAT_DEATH_STAGE3 SYPHILIS_HIV_DX_YEARLY SYPHILIS_FOI3
+export SYPHILIS_SCENARIO=$SCEN SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=2 SYPHILIS_SUFFIX=$SUFFIX
+[[ "$FOI3" != "-" ]] && export SYPHILIS_FOI3=$FOI3
+OUT=$SYPHILIS_RESULTS_ROOT/runs/Jun2026_S${SCEN}_${SUFFIX}
+if [[ -e "$OUT" ]]; then
+    echo "Refusing: $OUT already exists" >&2; exit 4
+fi
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+echo "Task ${SLURM_ARRAY_TASK_ID}: S${SCEN}_${SUFFIX} FOI3=${FOI3} -> $OUT (node $(hostname), $(date))"
+matlab -batch "addpath(fullfile('$ROOT','pipeline')); setup_project; run(fullfile('$ROOT','pipeline','simulation','SY_ShellScript.m'));"
+rc=$?
+echo "Exit $rc at $(date)"
+exit $rc

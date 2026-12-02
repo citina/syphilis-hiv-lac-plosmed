@@ -1,0 +1,124 @@
+#!/bin/bash
+# Template: Rev2026 scenario runs (PLOS Medicine revision) on Discovery, one scenario and one intensity case per job.
+# Copy to jobs/run_rev2026.sbatch on the cluster, set the account, and submit from the project root:
+#   sbatch run_rev2026.sbatch <scenario id> <case> [iterations, default 300]
+# or a whole batch of pipeline/simulation/rev2026_runs.csv with submit_rev2026_batch.sh.
+# Plan: paper_main/revision_notes/rev2026_plan.md, Sections 4 and 6 (cases decided by Citina 2026-11-09).
+# Every run: 2013-2035, the rev2026c calibrated set (joint set 96) through SYPHILIS_CALIB, risk-ratio normalization
+# on, no natural death for men with stage 3 HIV (the SY_ShellScript.m default).
+# Cases (transmission intensity from January 2027, SYPHILIS_FOI3, normalized scale; raw = x 0.6627). The values are
+# those of the rev2026c status quo checks (results/calibration/rev2026c/sq_checks/<variant>), so the S0 runs
+# reproduce those checks' iterations 1-50 bit for bit:
+#   hi        base, raw 0.0967 ("0.097"): the 2013-2018 value x 1.06 (FoiUp06), prefix Rev2026, suffix _hi
+#   low       raw 0.0877 ("0.088"): the 2019-2026 value (FoiPh2), suffix _low
+#   mid       raw 0.0949 ("0.095"): the 2013-2018 value x 1.04 (FoiUp04), suffix _mid
+#   extrahi   raw 0.1004 ("0.100"): the 2013-2018 value x 1.10 (FoiUp10), suffix _extrahi
+#   adh08     base intensity, DoxyPEP adherence 0.8 (SYPHILIS_DP_ADH=0.8), prefix Rev2026adh08, suffix _hi
+#   eff50     base intensity, DoxyPEP protection half the base case (SYPHILIS_DP_ADH=0.5: a user is protected in half
+#             of his months, expected relative risk 0.565 on PrEP / 0.615 off PrEP), prefix Rev2026eff50, suffix _hi
+#   eff50cure90  eff50 plus the cure probability of every completed syphilis treatment x 0.9 from January 2027
+#             (SYPHILIS_CURE_MULT=0.9; 95% -> 85.5%, 76% -> 68.4%), prefix Rev2026eff50cure90, suffix _hi. DoxyPEP
+#             expansion scenarios only (14, 32, 35); the comparator is the eff50 status quo, identical through 2026.
+#   young     young-adults paper: base case (as hi) with the tally's ages 18-24 columns (tally_info.csv 374-378,
+#             DPTally dp_unique_yr_age1824 / dp_avg_months_age1824), prefix Rev2026young, suffix _hi; scenarios
+#             0, 2, 6, 14, 18, 45, 46, 47. Every column the hi runs have is identical to theirs.
+# Seeds: iteration k uses 12345 + 1000 k + 86,000 in every run (SY_ShellScript.m; the calibrated values and
+# SYPHILIS_FOI3 do not enter the seed), so all runs of iteration k are identical through 2026.
+# Test runs: RUN_RESULTS_ROOT=<folder> writes <folder>/runs/... instead of results/runs/ (e.g. a 2-iteration check
+# with sbatch --cpus-per-task=4 --mem=40GB --time=3:00:00 ... <scenario> <case> 2).
+#SBATCH --account=<account>
+#SBATCH --partition=main,epyc-64
+#SBATCH --constraint=epyc-7513|epyc-7542
+#SBATCH --job-name=syp_rev
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=64
+#SBATCH --mem=200GB
+#SBATCH --time=12:00:00
+#SBATCH --output=logs/%x-%j.out
+# 64 CPUs -> 62 workers: 300 iterations in 5 rounds; about 2.3 GB per worker (rev2026c checks), so about 150 GB.
+
+SCEN=$1
+CASE=$2
+NIT=${3:-300}
+ROOT="<PROJECT_ROOT>"
+cd "$ROOT" || exit 2
+[[ -n "$SCEN" && -n "$CASE" ]] || { echo "Usage: sbatch run_rev2026.sbatch <scenario> <case> [iterations]" >&2; exit 2; }
+
+# rev2026c joint set 96 (pipeline/calibration/calibration_log.md, "2026-11-08: decision: use rev2026c"); the
+# normalization weights must be rev2026c's (md5 af4bdbfe...)
+export SYPHILIS_CALIB="prep_init_mult=0.8572291415,hiv_infect_mult=0.7792036036,hiv_screen_rel=0.2759604681,sy_foi_phase1=0.1377018629,sy_early_pool=1041.650894,sy_foi_phase2=0.1324086329,sy_late_decay=0.2462039167,sy_rr_hiv=2.999503908,sy_rr_peh=6.483406366,sy_rr_age2534=1.608603834,sy_rr_age3544=1.219239662,sy_rr_age45=0.5946200732,sy_rr_black=1.246526797,sy_rr_hispanic=1.070855106"
+[[ $(tr ',' '\n' <<< "$SYPHILIS_CALIB" | wc -l) -eq 14 ]] || { echo "Expected 14 calibrated values" >&2; exit 2; }
+WMD5=$(md5sum input_data/model/sy_rr_infection_weights.csv | cut -c1-8)
+[[ "$WMD5" == af4bdbfe ]] || { echo "Normalization weights are not rev2026c's (md5 $WMD5)" >&2; exit 3; }
+export SYPHILIS_RR_NORMALIZE=1 SYPHILIS_NAT_DEATH_STAGE3=0
+
+# Intensity from January 2027 (normalized). The 2013-2018 value is 0.1377018629 (raw 0.0913), the 2019-2026 value
+# 0.1324086329 (raw 0.0877); the strings are those the status quo checks passed (Python f'{x:.10g}').
+FOI_LOW=0.1324086329    # raw 0.0877, sq_checks/FoiPh2
+FOI_MID=0.1432099374    # raw 0.0949, 0.1377018629 x 1.04, sq_checks/FoiUp04
+FOI_BASE=0.1459639747   # raw 0.0967, 0.1377018629 x 1.06, sq_checks/FoiUp06
+FOI_HIGH=0.1514720492   # raw 0.1004, 0.1377018629 x 1.10, sq_checks/FoiUp10
+PREFIX=Rev2026
+SUFFIX=hi
+case "$CASE" in
+    hi)      FOI3=$FOI_BASE ;;
+    low)     SUFFIX=low; FOI3=$FOI_LOW ;;
+    mid)     SUFFIX=mid; FOI3=$FOI_MID ;;
+    extrahi) SUFFIX=extrahi; FOI3=$FOI_HIGH ;;
+    adh08)   PREFIX=Rev2026adh08; FOI3=$FOI_BASE; export SYPHILIS_DP_ADH=0.8 ;;
+    eff50)   PREFIX=Rev2026eff50; FOI3=$FOI_BASE; export SYPHILIS_DP_ADH=0.5 ;;
+    eff50cure90) PREFIX=Rev2026eff50cure90; FOI3=$FOI_BASE; export SYPHILIS_DP_ADH=0.5 SYPHILIS_CURE_MULT=0.9 ;;
+    young)   PREFIX=Rev2026young; FOI3=$FOI_BASE ;;
+    *) echo "Unknown case '$CASE'" >&2; exit 2 ;;
+esac
+export SYPHILIS_FOI3=$FOI3
+export SYPHILIS_PREFIX=$PREFIX SYPHILIS_SUFFIX=$SUFFIX
+export SYPHILIS_SCENARIO=$SCEN SYPHILIS_ITER_START=1 SYPHILIS_NUM_ITERATIONS=$NIT SYPHILIS_T=23
+RESULTS_ROOT=${RUN_RESULTS_ROOT:-$ROOT/results}
+export SYPHILIS_RESULTS_ROOT=$RESULTS_ROOT
+RUN_DIR=$RESULTS_ROOT/runs/${PREFIX}_S${SCEN}_${SUFFIX}
+if [[ -e "$RUN_DIR" ]]; then
+    echo "Refusing: $RUN_DIR exists" >&2; exit 4
+fi
+
+module purge
+unset LM_LICENSE_FILE MLM_LICENSE_FILE
+module load matlab/2024a
+
+echo "Job $SLURM_JOB_ID on $(hostname), $(date): S$SCEN case $CASE -> $RUN_DIR; iterations $NIT; FOI3=$SYPHILIS_FOI3; DP_ADH=${SYPHILIS_DP_ADH:-default}; CURE_MULT=${SYPHILIS_CURE_MULT:-default}; CPUs $SLURM_CPUS_PER_TASK"
+# simulation_config.txt is written after the last iteration and the averages; a MATLAB that has not exited
+# 5 minutes later (a pool shutdown hung once in the calibration) is stopped.
+matlab -batch "addpath(fullfile('$ROOT','pipeline')); setup_project; run(fullfile('$ROOT','pipeline','simulation','SY_ShellScript.m'));" &
+MATLAB_PID=$!
+DONE_FILE=$RUN_DIR/simulation_config.txt
+LOG=$ROOT/logs/${SLURM_JOB_NAME}-${SLURM_JOB_ID}.out
+while kill -0 "$MATLAB_PID" 2>/dev/null; do
+    # SY_ShellScript.m runs the iterations one at a time when the parallel pool does not start (seen 2026-11-09
+    # with a license fault): 300 iterations would take days. Stop, set the partial folder aside, exit 5: resubmit.
+    if grep -q "Falling back to sequential execution" "$LOG" 2>/dev/null; then
+        echo "Parallel pool did not start (sequential fallback); stopping at $(date). Resubmit this run."
+        pkill -TERM -P "$MATLAB_PID" 2>/dev/null; kill -TERM "$MATLAB_PID" 2>/dev/null; sleep 15
+        pkill -KILL -P "$MATLAB_PID" 2>/dev/null; kill -KILL "$MATLAB_PID" 2>/dev/null
+        if [[ -d "$RUN_DIR" ]]; then
+            mkdir -p "$RESULTS_ROOT/incomplete" && mv "$RUN_DIR" "$RESULTS_ROOT/incomplete/$(basename "$RUN_DIR")_nopool_${SLURM_JOB_ID}"
+        fi
+        exit 5
+    fi
+    if [[ -f "$DONE_FILE" ]]; then
+        for _ in $(seq 1 30); do kill -0 "$MATLAB_PID" 2>/dev/null || break; sleep 10; done
+        if kill -0 "$MATLAB_PID" 2>/dev/null; then
+            echo "MATLAB still running 5 minutes after the run finished; stopping it at $(date)"
+            pkill -TERM -P "$MATLAB_PID" 2>/dev/null; kill -TERM "$MATLAB_PID" 2>/dev/null; sleep 15
+            pkill -KILL -P "$MATLAB_PID" 2>/dev/null; kill -KILL "$MATLAB_PID" 2>/dev/null
+        fi
+        break
+    fi
+    sleep 30
+done
+wait "$MATLAB_PID"
+status=$?
+n_done=$(ls "$RUN_DIR"/iter*/state_matrices/Tally_*.csv 2>/dev/null | wc -l)
+if [[ -f "$DONE_FILE" && "$n_done" -eq "$NIT" ]]; then status=0; fi
+echo "Exit $status at $(date); $n_done of $NIT iteration tallies"
+exit $status

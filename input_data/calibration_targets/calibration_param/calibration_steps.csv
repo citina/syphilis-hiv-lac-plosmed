@@ -1,0 +1,16 @@
+name,stage,sets,ranges_from,center_from,iterations,T,notes
+stage1_r1,1,20,,,3,11,PrEP initiation multiplier (1 parameter); PrEP users barely vary between iterations
+stage1_r2,1,20,stage1_r1,,3,11,
+stage2_r1,2,60,,,3,11,"HIV transmission multiplier and screening of men with undiagnosed HIV (2 parameters, as many sets as stage 3; Rev2026, after PrEP so HIV infections see the fitted PrEP use)"
+stage2_r2,2,60,stage2_r1,,3,11,
+stage3_r1,3,60,,,3,6,"Intensity 2013-2018 and the December 2012 pool (2 parameters); targets end in 2018, so 2013-2018 only"
+stage3_r2,3,60,stage3_r1,,3,6,
+stage4_r1,4,20,,,3,11,Intensity 2019-2026 (1 parameter)
+stage4_r2,4,20,stage4_r1,,3,11,
+stage5_r1,5,20,,,3,11,Late latent screening decay (1 parameter)
+stage5_r2,5,20,stage5_r1,,3,11,
+stage6_r1,6,100,,,3,11,Seven risk ratios
+stage6_r2,6,100,,stage6_r1,3,11,"Centred on the best stage6_r1 set +-25% (2026-10-31, as stage5_r2 then): in 7 dimensions the best 10% of r1 spanned 54-100% of each range, so the round-2 rule would not narrow them"
+stage6_r3,6,100,,stage6_r2,3,11,"Centred on the best stage6_r2 set +-25% (rev2026b, 2026-11-06): r2's best HIV ratio (3.17) was at 4% of its centred range, the lower edge, with 7 of the best 8 sets in the lower half, so the box (not Table S2A, 2-6) bounded it"
+joint,0,100,,,10,11,"All 14 parameters, ranges from each stage's last round; 10 iterations (not 5): early diagnoses vary 17-23% between iterations (2026-10-31)"
+joint_r2,0,100,,joint,10,11,"Second joint round (rev2026b, 2026-11-06): the joint run's ranges, same widths, re-centred on its best set. The first joint run centred on the stage bests (set 0, rank 54 of 101: stage 6's ratios moved the totals); its best set had 3 parameters within 5% of a range edge (factor, intensity 2013-2018, ratio 25-34)"

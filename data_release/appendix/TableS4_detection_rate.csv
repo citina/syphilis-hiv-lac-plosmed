@@ -1,0 +1,8 @@
+Scenarios,"New early syphilis diagnoses, Jan 2027","Early syphilis prevalence, Jan 2027","Detection rate, Jan 2027, %","New early syphilis diagnoses, Dec 2035","Early syphilis prevalence, Dec 2035","Detection rate, Dec 2035, %","Program screens per early diagnosis by the program, 2027","Program screens per early diagnosis by the program, 2035"
+Status Quo,142,1245,11.4,113,992,11.4,–,–
+1k Screening,146,1244,11.7,88,756,11.6,243,392
+2k Screening,148,1244,11.9,73,615,11.9,249,479
+4k Screening,153,1244,12.3,48,388,12.3,258,743
+8k Screening,169,1245,13.5,18,130,13.4,273,"2,121"
+12k Screening,181,1245,14.5,6,42,13.8,293,"6,351"
+16k Screening,194,1245,15.6,2,14,15.1,310,"18,397"
